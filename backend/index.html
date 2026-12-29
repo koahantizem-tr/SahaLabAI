@@ -1,0 +1,63 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name=viewport content="width=device-width, initial-scale=1">
+<title>SahaLabAI · Futbol radarı</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui;margin:auto;background:#09141f;color:#edf6fa;max-width:810px;padding:20px 16px}header,nav,.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+small,p{color:#acbdce;font-size:14px}h1{font-size:25px;letter-spacing:-1px}a,em,strong{color:#60ecc2;font-style:normal}nav{background:#132431;border-radius:14px;padding:5px}button,input{font:inherit;color:inherit;border:0;border-radius:10px;background:#132431;padding:11px;width:100%}button{font-weight:650;cursor:pointer}button.active{background:#5aebbb;color:#10283a}input{border:1px solid #345267;margin:12px 0}article,details{background:#102030;padding:16px;margin:10px 0;border-radius:15px}article button{color:#6de2cf;background:#193443;font-size:14px}strong{flex-shrink:0}summary{cursor:pointer}article b{overflow-wrap:anywhere}article a{font-size:14px}.row{margin:9px 0}#summary{font-size:14px;color:#bad1db}footer{padding:24px 0;font-size:13px}#cards p{margin:10px 0 0}small{overflow-wrap:anywhere}
+</style>
+<header><h1>◉ SahaLab<em>AI</em></h1><small>İstanbul · TSİ</small></header>
+<nav><button class=active>● Canlı</button><button>Bugün</button><button>Yarın</button></nav>
+<input type=search placeholder="Takım veya lig ara" aria-label="Takım veya lig ara" id=q>
+<div class=row><a href="https://sportscore.com/" title="Sports data by SportScore">Powered by SportScore</a><small id=count></small></div>
+<div role=status id=summary></div>
+<details><summary>Veri ve tahminler</summary><div id=statuses></div>
+<p>İY ve MS tahminleri, yeterli OpenFootball geçmişi varsa Poisson modeliyle üretilir. 1/X/2 ev sahibi, beraberlik ve deplasman olasılıklarıdır. Canlı istatistikler ev–deplasman sırasındadır. Skorlar çelişirse gizlenir.</p></details>
+<div id=cards></div><footer><a href="https://github.com/openfootball/football.json">OpenFootball</a> · <a href="https://openligadb.de/lizenz">OpenLigaDB (ODbL)</a> · <a href="https://football-mania.com/">Football Mania</a></footer>
+<script>
+const el=id=>document.getElementById(id), buttons=[...document.querySelectorAll('nav button')];
+let seq=0, tab=0, data=null,timer;
+function add(parent,tag,text){
+ const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
+}
+function display(){
+ const cards=el('cards');cards.replaceChildren();el('statuses').replaceChildren();el('count').textContent='';
+ if(!data)return;
+ const sources=new Set(data.feeds.map(x=>x.source));
+ for(const src of sources){
+ const items=data.feeds.filter(f=>f.source===src);
+ add(el('statuses'),'p',src+' · '+(items.some(x=>x.error)?'Eksik veri':items.reduce((v,f)=>v+f.selected,0)+' kayıt'));
+ }
+ const query=el('q').value.toLocaleLowerCase('tr');
+ const visible=data.matches.filter(m=>[m.home,m.away,m.league].join(' ').toLocaleLowerCase('tr').includes(query));
+ el('summary').textContent=data.feeds.every(f=>f.error)?'Kaynaklara ulaşılamadı':('Son kontrol '+data.at.slice(11,19)+(data.partial?' · Eksik veri olabilir':''));
+ el('count').textContent=visible.length+' maç';
+ for(const m of visible){
+ const card=add(cards,'article','');add(card,'small',m.league);
+ const row=add(card,'div','');row.className='row';
+ const teams=add(row,'b',m.home);add(teams,'br','');teams.append(m.away);
+ add(row,'strong',m.label);
+ const foot=add(card,'div','');foot.className='row';add(foot,'small',m.sources.join(' · '));
+ if(/^https:\/\/(?:sportscore\.com|football-mania\.com|github\.com|www.openligadb.de)\//.test(m.url)){
+ const link=add(foot,'a','Kaynak ↗');link.href=m.url;link.target='_blank';link.rel='noopener'}
+ if(m.summary)add(card,'p',m.summary);
+ if(m.detail){
+ const b=add(card,'button','Maç istatistikleri');
+ b.onclick=async()=>{b.disabled=true;b.textContent='Yükleniyor…';
+ try{const r=await fetch('/detail/'+encodeURIComponent(m.detail));const info=await r.json();b.textContent=r.ok?info.summary:info.detail}
+ catch{b.textContent='Detay alınamadı'}finally{b.disabled=false}};
+ }
+ }
+}
+async function load(){
+ clearTimeout(timer);if(document.hidden)return;
+ const current=++seq;
+ el('summary').textContent='Kaynaklar kontrol ediliyor…';
+ try{
+ const r=await fetch('/feed/'+['live','today','tomorrow'][tab],{cache:'no-store',signal:AbortSignal.timeout(90000)});
+ if(!r.ok)throw Error();const next=await r.json();if(current!==seq)return;
+ data=next;display()
+ }catch{if(current===seq){data=null;display();el('summary').textContent='Bağlantı kurulamadı. Tekrar denenecek.'}}
+ if(current===seq)timer=setTimeout(load,tab?300000:60000)
+}
+buttons.forEach((b,i)=>b.onclick=()=>{tab=i;data=null;display();buttons.forEach(k=>k.classList.toggle('active',b===k));load()});
+el('q').oninput=display;document.addEventListener('visibilitychange',load);load()
+</script></html>

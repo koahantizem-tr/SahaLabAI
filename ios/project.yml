@@ -1,0 +1,25 @@
+name: SahaLabAI
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  SahaLabAI:
+    type: application
+    platform: iOS
+    sources: [SahaLabAI]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tr.sahalab.ai
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: SahaLabAI
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: "0.3"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  SahaLabAI:
+    build:
+      targets:
+        SahaLabAI: all

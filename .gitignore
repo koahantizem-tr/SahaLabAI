@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env*
+.venv/
+.gradle/
+local.properties
+build/
+DerivedData/
+*.xcuserstate
+*.p12
+*.keystore
+*.jks
+*.mobileprovision

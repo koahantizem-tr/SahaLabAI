@@ -1,1 +1,44 @@
 # SahaLabAI
+
+Tek FastAPI servisine bağlı web, SwiftUI ve Android uygulamaları. Ücretli anahtar veya veritabanı bağlantısı gerekmez. Sunucu kapanınca geçici veriler silinir. Tahminler deneyseldir.
+
+## Render ve yerel test
+
+Render Blueprint kökteki `render.yaml` dosyasını okur. Ücretsiz web servisi `backend` dizininde tek işlemle çalışır. Sağlık yolu `/health`, panel yolu `/`. Ücretsiz sunucu uykudan uyanırken ilk açılış gecikebilir.
+
+    cd backend
+    python -m pip install -r requirements.txt
+    python -m unittest -v
+    python -m uvicorn server:app --port 8000
+
+Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
+
+## Mobil uygulamalar
+
+İlk açılışta Render’ın verdiği HTTPS kök adresini Sunucu ayarına girin. Sonuna /feed eklemeyin. Adres yalnız cihazda saklanır. Açıkken canlı liste dakikada bir, program beş dakikada bir istenir. Sunucunun program önbelleği on dakikadır.
+
+- Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
+- iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
+- GitHub Actions testleri ve derlemeleri çalıştırır. Başarılı mobil işlerin çıktıları debug APK ve imzasız IPA paketidir.
+
+## Veri sözleşmesi
+
+| Yol | Yanıt |
+| --- | --- |
+| /feed/live | Canlı maçlar, dakika ve skor, kaynak durumu |
+| /feed/today ve /feed/tomorrow | Türkiye saatine göre henüz başlamamış karşılaşmalar |
+| /detail/{match_id} | Canlı listedeki detail alanı ile istenen istatistikler |
+
+Liste yanıtında matches, feeds, date, at ve partial bulunur. İstatistik çiftleri ev sahibi ve deplasman sırasındadır. Çelişkili skorun etiketi uyarıya döner, detay açılmaz. Eksik değerler sıfıra çevrilmez. Dakikada en fazla beş yeni detay sorgusu yapılır, sonuçlar 60 saniye paylaşılır. Kapsam ve gecikme sağlayıcıya bağlıdır.
+
+## Model ve sınırlar
+
+OpenFootball ile eşleşen maçlarda iç ve dış sahada en az beşer geçmiş maç varsa son on sonuca kadar kullanılır. Lig ortalaması ile dengelenmiş bağımsız Poisson dağılımları 1/X/2 olasılıklarını ve en olası skoru verir. İY için aynı eşik ayrıca uygulanır. Ev, beraberlik, deplasman sırası sabittir. Veri yetersizse tahmin boş kalır. Canlı istatistiklerin tahmin modeli, xG, bildirimler ve kalıcı arşiv bu sürümde yoktur.
+
+## Sağlayıcılar
+
+- [Powered by SportScore](https://sportscore.com/) canlı skor, seçili detaylar ve program. [Koşullar](https://sportscore.com/developers/terms/). Görünür kaynak bağlantısını koruyun.
+- [OpenFootball](https://github.com/openfootball/football.json) yedi Avrupa ligi için sezon verileri. [OpenLigaDB](https://openligadb.de/lizenz) Bundesliga fikstürü, ODbL.
+- [Football Mania / LiveScore MCP](https://livescoremcp.com/) ikinci canlı ve program sağlayıcısıdır. Kişisel değerlendirme ortamında PERSONAL_MCP=1 ile etkinleşir. Genel dağıtımda varsayılan kapalıdır.
+
+Depoya kullanıcı kayıtları, maç dökümleri veya gizli anahtarlar dahil edilmemiştir. Veritabanı sonraki aşamada sunucu tarafına eklenecektir.
