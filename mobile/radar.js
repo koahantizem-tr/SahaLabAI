@@ -154,17 +154,98 @@ function resumeChange(r,prev,now){
  if(!Object.keys(change).length)return;
  return {from:prev.at,score:prev.score,minute:prev.minute,seconds:Math.round((now-prev.at)/1000),change};
 }
-function liveHistory(r){
- const list=historyOf(r).filter(x=>x.phase==='live'&&x.source==='engine').reverse().slice(0,14);
- if(!list.length)return '';
- return '<h3>Ölçüm geçmişi</h3>'+list.map(e=>{
-  const d=e.data||{},gap=d.resume;
-  const values=Object.entries(gap?.change||d.delta||{}).filter(([k,p])=>names[k]&&p.some(x=>x!==0));
-  return '<div class="event"><small>'+esc(tr(e.at).slice(-5)+' · '+e.minute+' · '+e.score)+'</small><div>'+esc(e.text)+'</div>'+
-   (gap?'<b>Son kayıttan beri · '+gap.seconds+' sn · '+esc(gap.score)+' → '+esc(e.score)+'</b><br>':'')+
-   '<small>'+esc(values.map(([k,p])=>names[k]+' '+p.map(x=>(x>0?'+':'')+x).join(' / ')).join(' · ')||(gap||d.interval?'Değişim yok':''))+'</small></div>';
- }).join('');
+let chartState={};
+const chartTitle=(title,caption='')=>'<div class="vh"><span>'+esc(title)+'</span><small>'+esc(caption)+'</small></div>';
+const teamKeys=r=>'<div class="keys"><span>● '+esc(r.home)+'</span><span>'+esc(r.away)+' ●</span></div>';
+function gauge(title,n,total,caption,color='var(--lime)'){
+ const pct=total?Math.max(0,Math.min(100,100*n/total)):0;
+ return '<span class="histBar"><span class="between"><span>'+esc(title)+'</span><b>'+esc(caption)+'</b></span><span class="gauge"><em style="width:'+pct+'%;background:'+color+'"></em></span></span>';
 }
+function duel(title,pair,signed=false){
+ const max=Math.max(...pair.map(Math.abs))||1;
+ const val=x=>(signed&&x>0?'+':'')+x;
+ return '<div class="duel'+(pair.every(x=>x===0)?' zero':'')+'"><b>'+esc(val(pair[0]))+'</b><div class="measure">'+esc(title)+'<div class="dualbar">'+pair.map(x=>'<i><em class="'+(x<0?'loss':'')+'" style="width:'+100*Math.abs(x)/max+'%"></em></i>').join('')+'</div></div><b>'+esc(val(pair[1]))+'</b></div>';
+}
+function comparisons(data,signed=false){
+ return Object.entries(data||{}).filter(([k,p])=>Object.hasOwnProperty.call(names,k)&&Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(([k,p])=>duel(names[k],p,signed)).join('');
+}
+function goalPlot(r){
+ const sum=g=>Number(g.home_score)+Number(g.away_score);
+ const goals=[...(r.goals||[])].sort((a,b)=>sum(a)-sum(b));
+ if(!goals.length)return '';
+ let h=0,a=0;
+ const points=goals.map(g=>{
+  const x=Number(g.home_score),y=Number(g.away_score);
+  const side=x===h+1&&y===a?0:y===a+1&&x===h?1:null;
+  h=x;a=y;
+  const clock=String(g.time??'').replace(/[’'′]/g,'');
+  return {side,clock,minute:parseInt(clock,10),score:Number.isFinite(x+y)?x+'–'+y:'—',player:g.player||'Gol'};
+ });
+ const end=Math.max(90,...points.map(g=>Number.isFinite(g.minute)?Math.min(120,g.minute):0));
+ const pos=m=>12+Math.max(0,Math.min(end,m))*284/end;
+ const current=r.final?end:r.label.startsWith('HT')?45:parseInt(r.label)||0;
+ const lanes=[[],[],[]];
+ const markers=points.filter(g=>Number.isFinite(g.minute)).map(g=>{
+  const x=pos(g.minute),lane=lanes[g.side??2];
+  let level=0;
+  while(lane[level]?.some(v=>Math.abs(v-x)<25))level++;
+  (lane[level]??=[]).push(x);
+  return {...g,x,level};
+ });
+ const mid=35+Math.max(0,lanes[0].length-1,lanes[2].length-1)*24;
+ const height=mid+50+Math.max(0,lanes[1].length-1)*24;
+ const ball=(x,y)=>'<g transform="translate('+x+' '+y+')" fill="currentColor"><circle r="9"/><path d="M0 -4L4 -1L2 3H-2L-4 -1Z M0 -4V-8 M4 -1L8 -3 M2 3L5 7 M-2 3L-5 7 M-4 -1L-8 -3" fill="#102035" stroke="#102035" stroke-width="1.2"/></g>';
+ const svg='<svg viewBox="0 0 308 '+height+'" aria-hidden="true"><path d="M12 '+mid+'H296" stroke="var(--line)" stroke-width="5" stroke-linecap="round"/><path d="M12 '+mid+'H'+pos(current)+'" stroke="var(--muted)" stroke-width="3" stroke-linecap="round"/>'+
+  [0,45,end].map(m=>'<circle cx="'+pos(m)+'" cy="'+mid+'" r="3" fill="var(--muted)"/><text x="'+pos(m)+'" y="'+(height-2)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+m+'′</text>').join('')+
+  markers.map(g=>{
+   const sign=g.side===1?1:-1,y=mid+sign*(20+24*g.level);
+   return '<g class="hue'+g.side+'"><path d="M'+g.x+' '+mid+'V'+y+'" stroke="currentColor" stroke-dasharray="2 2"/><circle cx="'+g.x+'" cy="'+mid+'" r="3"/>'+ball(g.x,y)+'</g>';
+  }).join('')+'</svg>';
+ return '<section class="viz">'+chartTitle('Goller',goals.length+' gol')+teamKeys(r)+svg+points.map(g=>'<div class="scorer"><b class="hue'+g.side+'">'+esc(g.clock?g.clock+'′':'—')+'</b><span>'+esc(g.player)+'<small>'+esc(g.side==null?'':g.side?r.away:r.home)+'</small></span><b class="hue'+g.side+'">'+esc(g.score)+'</b></div>').join('')+'</section>';
+}
+function metricPlot(r){
+ const t=r.trend||{},sets=[['all','Toplam',r.stats],['last','Son',t.delta,t.interval],...[3,5,10].map(n=>[String(n),n+' dk',t.windows?.[n]?.totals,t.windows?.[n]?.seconds])];
+ if(t.resume)sets.push(['gap','Ara',t.resume.change,t.resume.seconds]);
+ const has=x=>x[2]&&Object.keys(x[2]).length;
+ const selected=sets.find(x=>x[0]===chartState.period&&has(x))||sets[0];
+ return '<section class="viz">'+chartTitle('Maç istatistikleri',selected[3]?selected[3]+' sn':'')+teamKeys(r)+
+ '<div class="vtabs">'+sets.map(x=>'<button data-period="'+x[0]+'" aria-pressed="'+(x===selected)+'" '+(has(x)?'':'disabled')+'>'+x[1]+'</button>').join('')+'</div>'+
+ (comparisons(selected[2],selected[0]!=='all')||'<div class="mutebar">'+(r.ready?'İstatistik yok':'Yükleniyor…')+'</div>')+'</section>';
+}
+function liveHistory(r){
+ const list=historyOf(r).filter(x=>x.phase==='live'&&x.source==='engine').slice(-14);
+ if(!list.length)return '';
+ const e=list.find(x=>x.id===chartState.sample)||list[list.length-1],d=e.data||{},gap=d.resume;
+ const mode=chartState.mode||'pressure';
+ const max=Math.max(1,...list.map(x=>x.data?.pace||0));
+ const stamp=x=>String(x.minute||'—').replace(/^[0-9+]+$/,v=>v+'′');
+ const tabs=['pressure','pace'].map((k,i)=>'<button data-mode="'+k+'" aria-pressed="'+(mode===k)+'">'+(i?'Tempo':'Baskı')+'</button>').join('');
+ const plot=list.map(x=>{
+  const p=x.data?.pressure,q=x.data?.pace;
+  const a=mode==='pressure'?p:q;
+  const bars=!Number.isFinite(a)?'<i class="missing"></i>':mode==='pressure'?'<i class="up" style="height:'+p*0.49+'%"></i><i class="down" style="height:'+(100-p)*0.49+'%"></i>':'<i style="bottom:0;background:var(--lime);height:'+q*100/max+'%"></i>';
+  return '<button data-point="'+esc(x.id)+'" aria-label="'+esc(stamp(x)+' · '+(a??'—'))+'" aria-pressed="'+(x===e)+'">'+bars+'</button>';
+ }).join('');
+ return '<section class="viz">'+chartTitle('Ölçüm geçmişi',list.length+' ölçüm')+'<div class="vtabs">'+tabs+'</div>'+(mode==='pressure'?teamKeys(r):'<small>Hücum temposu · puan/dk</small>')+
+ '<div class="sampleCells">'+plot+'</div><div class="axis"><span>'+esc(stamp(list[0]))+'</span><span>'+esc(stamp(list[list.length-1]))+'</span></div>'+
+ '<div class="focus"><div class="between"><b>'+esc(stamp(e)+' · '+e.score)+'</b><small>'+esc(tr(e.at).slice(-5))+' TSİ</small></div>'+
+ (mode==='pressure'&&Number.isFinite(d.pressure)?duel('Baskı %',[d.pressure,100-d.pressure]):mode==='pace'&&Number.isFinite(d.pace)?gauge('Tempo',d.pace,max,d.pace):'')+
+ (gap?'<b>Son kayıttan beri · '+gap.seconds+' sn</b>':'')+'<small>'+esc(d.reason||e.text)+'</small>'+
+ comparisons(gap?.change||d.delta,true)+'</div></section>';
+}
+$('detail').addEventListener('click',e=>{
+ const btn=e.target.closest('[data-period],[data-point],[data-mode]');
+ if(!btn||!opened)return;
+ const y=btn.getBoundingClientRect().top;
+ if(btn.dataset.period)chartState.period=btn.dataset.period;
+ if(btn.dataset.point)chartState.sample=btn.dataset.point;
+ if(btn.dataset.mode)chartState.mode=btn.dataset.mode;
+ const tag=btn.dataset.period?'period':btn.dataset.mode?'mode':'point';
+ const attr='data-'+tag,value=btn.getAttribute(attr);
+ showDetail(opened);
+ const next=[...$('detail').querySelectorAll('['+attr+']')].find(x=>x.getAttribute(attr)===value);
+ if(next)document.querySelector('.sheet').scrollTop+=next.getBoundingClientRect().top-y;
+});
 function pauseRadar(){
  needsRestore=true;persist();flush();clearTimeout(timer);
 }
@@ -389,7 +470,7 @@ function settle(r){
  }
  if(last&&last.grade?.length>results.length)r.grades=last.grade;
  else r.grades=results;
- if(nums(r.final)&&e.some(x=>x.phase!=='final'))append(r,'result',{text:'MS '+r.final,grade:r.grades,data:{home:r.home,away:r.away,kick:r.time,league:r.league,ht:r.ht,goals:r.goals?.map(g=>({home_score:g.home_score,away_score:g.away_score}))}});
+ if(nums(r.final)&&e.some(x=>x.phase!=='final'))append(r,'result',{text:'MS '+r.final,grade:r.grades,data:{home:r.home,away:r.away,kick:r.time,league:r.league,ht:r.ht,goals:r.goals?.map(g=>({home_score:g.home_score,away_score:g.away_score,time:g.time,player:String(g.player||'').slice(0,65)}))}});
 }
 function rates(grades){
  const metrics={result:'1/X/2',exact:'Tam skor',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',preHT:'Maç önü İY'};
@@ -397,9 +478,9 @@ function rates(grades){
   const lines=Object.keys(metrics).map(k=>{
    const a=grades.filter(g=>g.source===src&&g.metric===k);
    const n=a.filter(g=>g.hit).length;
-   return a.length?metrics[k]+' '+n+'/'+a.length+' · %'+Math.round(n*100/a.length):'';
+   return a.length?gauge(metrics[k],n,a.length,n+'/'+a.length+' · %'+Math.round(n*100/a.length),src==='engine'?'var(--lime)':'var(--blue)'):'';
   }).filter(Boolean);
-  return lines.length?'<span class="rate"><b>'+(src==='engine'?'Motor':'NVIDIA')+'</b> '+lines.join(' • ')+'</span>':'';
+  return lines.length?'<span class="rate"><b>'+(src==='engine'?'Motor':'NVIDIA')+'</b> '+lines.join('')+'</span>':'';
  }).join('');
 }
 function resultsHeader(list){
@@ -414,9 +495,9 @@ function timeline(r){
  const mark={result:'1/X/2',exact:'MS',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',preHT:'Maç önü İY'};
  return '<h3>Analiz geçmişi</h3>'+ (historyOf(r).filter(x=>x.phase!=='final').reverse().map(e=>{
   const g=Object.entries(assess(e,r.final,r.goals,r.ht)).map(([metric,hit])=>({metric,hit}));
-  const stats=Object.entries(e.data?.stats||{}).map(([k,v])=>esc(names[k]||k)+' '+esc(v.join(' – '))).join(' · ');
+  const stats=comparisons(e.data?.stats);
   const detail=stats||esc(e.data?.model||'');
-  return '<div class="event"><small>'+esc(tr(e.at))+' · '+(e.source==='engine'?'Motor':'NVIDIA')+' · '+esc(e.minute?e.minute+'′ '+e.score:'Maç önü')+'</small><div>'+esc(e.text)+'</div>'+(detail?'<small>'+detail+'</small>':'')+g.map(t=>'<b class="'+(t.hit?'mint':'miss')+'">'+mark[t.metric]+(t.hit?' ✓':' ✕')+'</b> ').join('')+'</div>';
+  return '<div class="event"><small>'+esc(tr(e.at))+' · '+(e.source==='engine'?'Motor':'NVIDIA')+' · '+esc(e.minute?e.minute+'′ '+e.score:'Maç önü')+'</small><div>'+esc(e.text)+'</div>'+(detail?'<details><summary>Veriler</summary>'+detail+'</details>':'')+g.map(t=>'<b class="'+(t.hit?'mint':'miss')+'">'+mark[t.metric]+(t.hit?' ✓':' ✕')+'</b> ').join('')+'</div>';
  }).join('')||'<p>Bu maç için kayıtlı tahmin yok.</p>')+'<p>İlk geçerli sonuç ve skor tahmini, canlıda ise her skor için ilk gol yönü sayılır. Doğrulanamayan gol sırası hesaba katılmaz.</p>';
 }
 async function reconcile(list,version){
@@ -767,9 +848,10 @@ function strengthInfo(r,full=false){
  const elo=r.elo?.every(Number.isFinite);
  if(!full)return (r.table||elo)?'<span class="between event"><small>'+[r.table?'Sıra '+r.table.map(t=>t.pos+'.').join(' / '):'',elo?'Elo '+r.elo.join(' / '):''].filter(Boolean).join(' · ')+'</small></span>':'';
  let out='<h3>Puan durumu</h3>';
- if(r.table)out+=r.table.map((t,i)=>'<div class="event"><b>'+t.pos+'. '+esc(i?r.away:r.home)+'</b> · '+t.pts+' puan<br><small>'+t.p+' maç · '+t.w+' G / '+t.d+' B / '+t.l+' M · '+t.gf+' attı / '+t.ga+' yedi</small></div>').join('');
- else out+='<p>'+(r.ready?'Doğrulanmış ortak tablo yok.':'Tablo kontrol ediliyor…')+'</p>';
- if(elo)out+='<p>SahaLab Elo · '+r.elo.join(' / ')+' · Lig sonuçlarından hesaplandı.</p>';
+ if(r.table){
+  out+='<section class="viz">'+teamKeys(r)+r.table.map((t,i)=>'<div class="event"><div class="between"><b class="hue'+i+'">'+t.pos+'. '+esc(i?r.away:r.home)+'</b><b>'+t.pts+' puan</b></div><div class="rails"><i style="flex:'+t.w+'"></i><i style="flex:'+t.d+'"></i><i style="flex:'+t.l+'"></i></div><small>'+t.p+' maç · '+t.w+' G / '+t.d+' B / '+t.l+' M</small></div>').join('')+duel('Atılan gol',r.table.map(t=>t.gf))+duel('Yenilen gol',r.table.map(t=>t.ga))+'</section>';
+ }else out+='<p>'+(r.ready?'Ortak tablo yok':'Tablo kontrol ediliyor…')+'</p>';
+ if(elo)out+=duel('SahaLab Elo',r.elo);
  return out;
 }
 function marketName(name){
@@ -814,10 +896,10 @@ function marketInfo(r,full=false){
  if(!full)return first?'<span class="between event"><small>Benzer İY → MS · '+s.paired+' maç</small><b class="sky">'+esc(first[0])+' ('+first[1]+')</b></span>':'';
  function group(title,q){
   if(!q.n)return '<p>'+title+' · Benzer maç yok</p>';
-  const top=(name,items,n)=>'<div class="event"><b>'+name+'</b>'+items.map(([k,x])=>'<div class="between"><span>'+esc(k)+'</span><span>'+part(x,n)+'</span></div>').join('')+'</div>';
-  return '<h3>'+title+' · '+q.n+' maç</h3><div class="between"><span>2,5 Üst</span><b>'+part(q.over,q.n)+'</b></div><div class="between"><span>KG Var</span><b>'+part(q.both,q.n)+'</b></div>'+
+  const top=(name,items,n)=>'<div class="event"><b>'+name+'</b>'+items.map(([k,x])=>gauge(k,x,n,part(x,n),'var(--blue)')).join('')+'</div>';
+  return '<section class="viz">'+chartTitle(title,q.n+' maç')+gauge('2,5 Üst',q.over,q.n,part(q.over,q.n))+gauge('KG Var',q.both,q.n,part(q.both,q.n))+
    (q.paired?top('İY → MS · '+q.paired+' çift',q.joint,q.paired)+top('İlk yarı',q.ht,q.paired):'<p>Devre skoru yok.</p>')+top('Maç sonu',q.ft,q.n)+
-   (q.paired<30?'<p>İY → MS örneklemi küçük.</p>':'');
+   (q.paired<30?'<p>İY → MS örneklemi küçük.</p>':'')+'</section>';
  }
  return '<h3>Benzer oranlar · 1 / X / 2</h3><p>İlk kayıt · '+fmt(m.early)+(m.closing?'<br>Kapanış · '+fmt(m.closing):'')+'</p>'+
  group('İlk kayıt',s)+(m.closing?group('Kapanış',m.closeSample)+group('Her iki aşama',m.bothSample):'')+
@@ -876,29 +958,14 @@ function draw(){
 }
 function showDetail(r){
  let html='<span class="league">'+esc([r.country,r.league].filter(Boolean).join(' · '))+'</span><div class="'+(r.live?'live '+severity(r):'')+'">'+pitch(r)+analysisBox(r)+'</div>';
- if(r.final){$('detail').innerHTML=html+marketInfo(r,true)+timeline(r);return}
+ if(r.final){$('detail').innerHTML=html+goalPlot(r)+liveHistory(r)+marketInfo(r,true)+timeline(r);return}
  if(r.live){
-  html+='<h3>Maç istatistikleri</h3>';
-  const pairs=Object.entries(r.stats||{});
-  if(!pairs.length)html+='<p>'+(r.ready?'Sağlayıcıdan doğrulanmış istatistik gelmedi.':'İstatistikler yükleniyor…')+'</p>';
-  for(const [k,[a,b]] of pairs)html+='<div class="line"><b>'+a+'</b><div>'+names[k]+(a+b?bar([a,b]):'')+'</div><b>'+b+'</b></div>';
-  if(r.goals&&r.goals.length)html+='<h3>Goller</h3>'+r.goals.map(g=>'<div class="event">'+esc(g.time)+'′ · '+esc(g.player||'Gol')+' · '+esc(g.home_score)+'–'+esc(g.away_score)+'</div>').join('');
-  if(r.trend?.interval){
-   html+='<h3>Son '+r.trend.interval+' saniyedeki değişim</h3>';
-   for(const [k,[x,y]] of Object.entries(r.trend.delta))html+='<div class="between event"><b>'+(x>=0?'+':'')+x+'</b><span>'+esc(names[k])+'</span><b>'+(y>=0?'+':'')+y+'</b></div>';
-   html+='<h3>Tempo geçmişi · Ev / Dep.</h3>';
-   for(const m of [3,5,10]){
-    const window=r.trend.windows?.[m];
-    html+='<div class="event"><b>'+m+' dk</b> · '+(window?window.seconds+' sn<br>'+Object.entries(window.totals).map(([k,v])=>esc(names[k])+' '+v.join(' / ')).join(' · '):'Ölçüm birikiyor')+'</div>';
-   }
-   const rec=r.trend.learned;
-   if(rec?.n)html+='<p>Benzer koşullarda doğru gol yönü · '+rec.hits+'/'+rec.n+(rec.n>=12?' · Eşik ayarlandı':' · Öğrenme için veri toplanıyor')+'</p>';
-  }
-  html+=liveHistory(r);
-  html+='<p>Baskı payı son değişimlerle maç toplamını birleştirir. İlk ölçümde gol yönü bekletilir. Son beş dakikada daha güçlü ve tekrarlanan baskı aranır.</p>';
+  html+=goalPlot(r)+metricPlot(r)+liveHistory(r);
+  const rec=r.trend?.learned;
+  if(rec?.n)html+=gauge('Benzer koşullarda doğru yön',rec.hits,rec.n,rec.hits+'/'+rec.n);
  }else{
   html+='<h3>'+esc(tr(r.time).slice(0,10).split('-').reverse().join('.'))+' · '+r.label+' TSİ</h3>';
-  if(r.summary)html+='<p>'+(r.formModel?'İki takımın son maçlarına':'İç saha ve deplasman geçmişine')+' göre Poisson tahmini. 1 ev sahibi, X beraberlik, 2 deplasman. KG iki takımın da gol atmasıdır.</p>';
+  if(r.summary)html+='<details class="vnotes"><summary>Model bilgisi</summary><p>'+(r.formModel?'İki takımın son maçlarına':'İç saha ve deplasman geçmişine')+' göre Poisson tahmini. 1 ev sahibi, X beraberlik, 2 deplasman. KG iki takımın da gol atmasıdır.</p></details>';
   else html+='<p>Skor tahmini için iki takımın da en az beş önceki sonucu gerekir. İlk yarı ayrıca hesaplanır.</p>';
   if(r.halfBusy)html+='<p>İlk yarı sonuçları inceleniyor…</p>';
   if(r.halfDone&&r.summary.includes('İY —'))html+='<p>İY için yeterli doğrulanmış devre skoru yok.</p>';
@@ -907,8 +974,8 @@ function showDetail(r){
   if(r.form)r.form.forEach((list,i)=>{
    html+='<h3>'+esc(i?r.away:r.home)+' · '+list.length+' maç</h3>';
    if(!list.length){html+='<p>Geçmiş sonuç alınamadı.</p>';return}
-   html+='<div class="metrics">'+['Galibiyet','Beraberlik','Mağlubiyet'].map((x,j)=>'<span>'+x+'<b>'+list.filter(g=>Math.sign(g.ft[0]-g.ft[1])===1-j).length+'</b></span>').join('')+'</div>';
-   html+=list.slice(0,5).map(g=>'<div class="between event"><small>'+esc(g.date.slice(5).split('-').reverse().join('.'))+'</small><span class="cut">'+esc(g.op)+'</span><small>'+(g.ht?'İY '+g.ht.join('–'):'')+'</small><b>'+g.ft.join('–')+'</b></div>').join('');
+   html+='<section class="viz"><div class="streak">'+list.map(g=>{const n=Math.sign(g.ft[0]-g.ft[1]);return '<span class="'+(n>0?'win':n<0?'loss':'')+'">'+(n>0?'G':n<0?'M':'B')+'</span>'}).join('')+'</div><div class="metrics">'+['Galibiyet','Beraberlik','Mağlubiyet'].map((x,j)=>'<span>'+x+'<b>'+list.filter(g=>Math.sign(g.ft[0]-g.ft[1])===1-j).length+'</b></span>').join('')+'</div>';
+   html+='<details><summary>Son maçlar</summary>'+list.map(g=>'<div class="between event"><small>'+esc(g.date.slice(5).split('-').reverse().join('.'))+'</small><span class="cut">'+esc(g.op)+'</span><small>'+(g.ht?'İY '+g.ht.join('–'):'')+'</small><b>'+g.ft.join('–')+'</b></div>').join('')+'</details></section>';
   });
  }
  html+=marketInfo(r,true);
@@ -933,7 +1000,7 @@ $('cards').onclick=e=>{
   syncWatch(rows);draw();return;
  }
  $('panelTitle').textContent='Maç detayı';
- opened=r;$('modal').hidden=false;document.body.style.overflow='hidden';
+ chartState={};opened=r;$('modal').hidden=false;document.body.style.overflow='hidden';
  showDetail(r);document.querySelector('.sheet').scrollTop=0;
  if(r.queued){queue=queue.filter(x=>x!==r);r.queued=false}
  if(!r.final&&!r.ready&&!r.loading)enrich(r,rev);else if(r.ready)halves(r);

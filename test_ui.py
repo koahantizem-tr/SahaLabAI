@@ -26,7 +26,7 @@ with sync_playwright() as p:
  receive(id,200,btoa(op==='ask'?JSON.stringify({choices:[{message:{content:JSON.stringify({comment:'Test yorumu',pick:'1',exact:'2-1',next:'1'})}}]}):'ok'))},read(id,url){
  let obj={matches:[]},m=sample.matches.find(g=>url.endsWith(g.url.split('/').slice(-2)[0]));
  if(url.includes('football/live'))obj=sample;
- if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:m===sample.matches[0]?stats:m===sample.matches[1]?stats.map(x=>({...x,home:5,away:5})):[]}};
+ if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),incidents:m===sample.matches[0]?[{is_goal:true,home_score:1,away_score:0,player:'A. Yıldız',time:33}]:[],stats:m===sample.matches[0]?stats:m===sample.matches[1]?stats.map(x=>({...x,home:5,away:5})):[]}};
  if(url.includes('id=past'))obj={match:{id:url.split('=').pop(),status:'finished',home_ht_score:1,away_ht_score:0}};
  if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:url.includes('status=finished')?'finished':'upcoming',time:x.time}))};
  if(url.includes('/v1/market/')){
@@ -70,6 +70,19 @@ with sync_playwright() as p:
   assert page.is_visible('#modal')
   assert '0-0 → 2-1' in page.inner_text('#detail') and '24/30 · %80' in page.inner_text('#detail')
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
+  if not i:
+   assert page.locator('.scorer').count()==1
+   page.locator('[data-period="last"]').tap()
+   assert '+2' in page.locator('#detail').inner_text()
+   page.locator('[data-mode="pace"]').tap()
+   page.locator('[data-point]').first.tap()
+   assert page.locator('[data-point]').first.get_attribute('aria-pressed')=='true'
+   page.locator('[data-mode="pressure"]').tap()
+   page.locator('[data-point]').last.tap()
+   page.locator('.sheet').evaluate('(s)=>s.scrollTop=240')
+   for width in [320,414]:
+    page.set_viewport_size({'width':width,'height':736})
+    assert page.locator('.sheet').evaluate('s=>s.scrollWidth<=s.clientWidth+1')
   page.screenshot(path=''+name+'detail.png')
   page.locator('#ask').tap()
   page.wait_for_function("document.querySelector('#response').textContent.includes('Test yorumu')",timeout=3000)
