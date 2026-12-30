@@ -28,3 +28,16 @@ vm.runInThisContext(source.slice(source.indexOf('const names='),source.indexOf('
  body:JSON.stringify({keys:['healthcheck']}),signal:AbortSignal.timeout(55000)});
  console.log('Journal read',response.status,response.ok&&(await response.json()).events.length===0);
 })().catch(err=>console.log('Journal read',err.name));
+
+async function inspectSchema(path) {
+ const res=await fetch(ss+path,{signal:AbortSignal.timeout(12000)});
+ const body=await res.json();
+ function shape(obj,n=0){
+  if(n>4||!obj||typeof obj!=='object')return typeof obj;
+  if(Array.isArray(obj))return [shape(obj[0],n+1)];
+  return Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,shape(v,n+1)]));
+ }
+ console.log('schema',path,JSON.stringify(shape(body)).slice(0,1800));
+}
+inspectSchema('standings/?sport=football&slug=english-premier-league').catch(e=>console.log(e.name));
+inspectSchema('football/live/').catch(e=>console.log(e.name));
