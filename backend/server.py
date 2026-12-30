@@ -363,6 +363,7 @@ async def feed(kind: str):
         m["detail"] = None
         if live and not m["conflict"] and m.get("sid"):
             m["detail"] = m["sid"]
+    record(kind, matches)
     return dict(
         matches=matches,
         feeds=meta,
@@ -448,3 +449,40 @@ async def detail(match_id: str):
         stats=m["stats"],
         at=info["at"],
     )
+
+import archive
+import logging
+
+workers = set()
+
+def record(kind, matches):
+    if archive.url:
+        task = asyncio.create_task(archive.save(kind, matches))
+        workers.add(task)
+        task.add_done_callback(workers.discard)
+
+async def warm_archive():
+    try:
+        for kind in ("today", "tomorrow", "live"):
+            await feed(kind)
+        await asyncio.gather(*list(workers))
+        print("Archive verified",len(await archive.recent()),flush=True)
+    except Exception as exc:
+        print("Archive check",type(exc).__name__, flush=True)
+
+@app.on_event("startup")
+async def prepare_archive():
+    if archive.url:
+        asyncio.create_task(warm_archive())
+
+@app.get("/archive")
+async def history_api():
+    if not archive.url:
+        raise HTTPException(503, "Arşiv kapalı")
+    try:
+        data, result = await read("archive:list",60,archive.recent)
+        if data['error']:
+            raise ValueError()
+        return {"matches":result}
+    except Exception:
+        raise HTTPException(503, "Arşive geçici olarak ulaşılamıyor")
