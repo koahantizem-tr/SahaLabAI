@@ -660,11 +660,19 @@ function fetchRaw(url,ttl=60000){
  });
  requests.set(url,req);return req;
 }
-const names={'Shots on Target':'İsabetli şut','Shots off Target':'İsabetsiz şut','Corners':'Korner','Dangerous Attacks':'Tehlikeli atak','Attacks':'Atak','Ball Possession':'Topa sahip olma %','Yellow Cards':'Sarı kart','Red Cards':'Kırmızı kart','Total Shots':'Şut','Expected Goals':'xG','Blocked Shots':'Engellenen şut','Offsides':'Ofsayt','Fouls':'Faul'};
+const names={"Shots on Target": "İsabetli şut", "Shots off Target": "İsabetsiz şut", "Corners": "Korner", "Dangerous Attacks": "Tehlikeli atak", "Attacks": "Atak", "Ball Possession": "Topa sahip olma %", "Yellow Cards": "Sarı kart", "Red Cards": "Kırmızı kart", "Total Shots": "Şut", "Expected Goals": "xG", "Blocked Shots": "Engellenen şut", "Offsides": "Ofsayt", "Fouls": "Faul", "Big Chances": "Net fırsat", "Big Chances Missed": "Kaçan net fırsat", "Goalkeeper Saves": "Kaleci kurtarışı", "Saves": "Kurtarış", "Total Passes": "Toplam pas", "Accurate Passes": "İsabetli pas", "Pass Accuracy": "Pas isabeti %", "Crosses": "Orta", "Successful Crosses": "Başarılı orta", "Key Passes": "Kilit pas", "Tackles": "Top kapma", "Interceptions": "Pas arası", "Clearances": "Uzaklaştırma", "Duels Won": "Kazanılan mücadele", "Aerial Duels Won": "Kazanılan hava topu", "Shots Inside Box": "Ceza sahası içi şut", "Shots Outside Box": "Ceza sahası dışı şut", "Hit Woodwork": "Direkten dönen", "Free Kicks": "Serbest vuruş", "Goal Kicks": "Aut", "Throw Ins": "Taç", "Penalties": "Penaltı", "Substitutions": "Oyuncu değişikliği", "Expected Assists": "xA", "Touches in Opposition Box": "Rakip ceza sahasında topla buluşma"};
+const statLabels=new Map([...Object.keys(names).map(k=>[k.toLowerCase(),k]),...Object.entries({"xg": "Expected Goals", "xa": "Expected Assists", "corner kicks": "Corners", "possession": "Ball Possession", "shots blocked": "Blocked Shots", "shots total": "Total Shots", "shots insidebox": "Shots Inside Box", "shots outsidebox": "Shots Outside Box", "throw-ins": "Throw Ins", "passes accurate": "Accurate Passes"})]);
+function statNumber(x){
+ if(typeof x==='number')return x;
+ if(typeof x!=='string'||!/^\d+(?:[.,]\d+)?%?$/.test(x.trim()))return NaN;
+ return Number(x.trim().replace(',','.').replace('%',''));
+}
 function analyse(m){
  const stats={};
  for(const v of m.stats||[]){
-  if(Object.hasOwnProperty.call(names,v.label)&&[v.home,v.away].every(x=>Number.isFinite(x)&&x>=0))stats[v.label]=[v.home,v.away];
+  if(typeof v?.label!=='string')continue;
+  const k=statLabels.get(v.label.trim().toLowerCase()),pair=[v.home,v.away].map(statNumber);
+  if(k&&pair.every(n=>Number.isFinite(n)&&n>=0&&n<=100000)&&(!stats[k]||k===v.label))stats[k]=pair;
  }
  let sum=0,weight=0,count=0;
  for(const [k,w] of Object.entries({'Shots on Target':4,'Dangerous Attacks':3,'Shots off Target':1.5,'Corners':1.5})){

@@ -404,19 +404,22 @@ async def stats(match_id):
     )["match"]
     if m.get("id") != match_id:
         raise ValueError("match")
-    valid = {
-        "Shots on Target",
-        "Shots off Target",
-        "Corners",
-        "Dangerous Attacks",
-        "Ball Possession",
-    }
-    pairs = {
-        v["label"]: [v["home"], v["away"]]
-        for v in m.get("stats") or []
-        if v.get("label") in valid
-        and all(type(v.get(k)) in (float, int) for k in ["home", "away"])
-    }
+    import re
+    labels = {k.lower(): k for k in ["Shots on Target", "Shots off Target", "Corners", "Dangerous Attacks", "Attacks", "Ball Possession", "Yellow Cards", "Red Cards", "Total Shots", "Expected Goals", "Blocked Shots", "Offsides", "Fouls", "Big Chances", "Big Chances Missed", "Goalkeeper Saves", "Saves", "Total Passes", "Accurate Passes", "Pass Accuracy", "Crosses", "Successful Crosses", "Key Passes", "Tackles", "Interceptions", "Clearances", "Duels Won", "Aerial Duels Won", "Shots Inside Box", "Shots Outside Box", "Hit Woodwork", "Free Kicks", "Goal Kicks", "Throw Ins", "Penalties", "Substitutions", "Expected Assists", "Touches in Opposition Box"]}
+    labels.update({"xg": "Expected Goals", "xa": "Expected Assists", "corner kicks": "Corners", "possession": "Ball Possession", "shots blocked": "Blocked Shots", "shots total": "Total Shots", "shots insidebox": "Shots Inside Box", "shots outsidebox": "Shots Outside Box", "throw-ins": "Throw Ins", "passes accurate": "Accurate Passes"})
+    pairs = {}
+    for row in m.get("stats") or []:
+        if not isinstance(row, dict):
+            continue
+        label = str(row.get("label")).strip()
+        key = labels.get(label.lower())
+        if not key or (key in pairs and key != label):
+            continue
+        raw = [str(row.get(side)).strip() for side in ("home", "away")]
+        if all(re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?%?", x) for x in raw):
+            values = [float(x.rstrip("%").replace(",", ".")) for x in raw]
+            if max(values) <= 100000:
+                pairs[key] = values
     return [
         dict(
             stats=pairs,

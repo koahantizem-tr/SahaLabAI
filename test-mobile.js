@@ -89,3 +89,6 @@ assert.equal(tick(14,20,0,'64','2-0').level,0);
 assert.equal(tick(15,22,2,'65','2-0').next,null);
 assert.equal(liveTrend({...match,label:'45+ · 1-0'},null,now).critical,true);
 assert.equal(board(0,now,[JSON.stringify({matches:[{...live,status_text:'HT'}]})]).matches[0].label,'HT · 1-0');
+const enriched=analyse({stats:[{label:'xG',home:'1,56',away:0},{label:'Big chances',home:2,away:'1'},{label:'Pass Accuracy',home:'83%',away:'77%'},{label:'Saves',home:null,away:0},{label:'Corners',home:'',away:1},null]});
+assert.deepEqual(enriched.stats,{'Expected Goals':[1.56,0],'Big Chances':[2,1],'Pass Accuracy':[83,77]});
+assert.equal(enriched.pressure,null);
