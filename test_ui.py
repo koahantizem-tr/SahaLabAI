@@ -21,7 +21,7 @@ with sync_playwright() as p:
  if(url.includes('football/live'))obj=sample;
  if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:m===sample.matches[0]?stats:m===sample.matches[1]?stats.map(x=>({...x,home:5,away:5})):[]}};
  if(url.includes('id=past'))obj={match:{id:url.split('=').pop(),status:'finished',home_ht_score:1,away_ht_score:0}};
- if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:url.includes('status=finished')?'finished':'upcoming',time:new Date(Date.now()+600000+i*60000).toISOString()}))};
+ if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:url.includes('status=finished')?'finished':'upcoming',time:x.time}))};
  if(url.includes('/team/'))obj={matches:Array.from({length:8},(_,i)=>({home_slug:url.split('slug=')[1].split('&')[0],away_slug:'b',home:'Team',away:'Opponent',home_score:i%3+1,away_score:1,url:'/football/match/past'+i+'/',time:new Date(Date.now()-86400000*(i+1)).toISOString(),status:'finished'}))};
  if(url.includes('openligadb'))obj=[];
  setTimeout(()=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(obj))))),20)
@@ -55,7 +55,8 @@ with sync_playwright() as p:
   page.locator('#filter').tap()
   assert page.locator('article').count()>=1
   page.locator('#filter').tap()
-  page.locator('.star').first.tap()
+  if not i:page.locator('.star').first.tap()
+  assert page.locator('.star').first.get_attribute('aria-pressed')=='true'
   page.locator('#fav').tap()
   assert page.locator('article').count()==1
   page.locator('#fav').tap()

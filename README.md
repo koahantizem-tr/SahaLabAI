@@ -15,7 +15,7 @@ Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
 
 ## Mobil uygulamalar
 
-Mobil sürüm 0.6, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
+Mobil sürüm 0.7, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
 
 - Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
 - iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
@@ -41,4 +41,13 @@ OpenFootball ile eşleşen maçlarda iç ve dış sahada en az beşer geçmiş m
 - [OpenFootball](https://github.com/openfootball/football.json) yedi Avrupa ligi için sezon verileri. [OpenLigaDB](https://openligadb.de/lizenz) Bundesliga fikstürü, ODbL.
 - [Football Mania / LiveScore MCP](https://livescoremcp.com/) ikinci canlı ve program sağlayıcısıdır. Kişisel değerlendirme ortamında PERSONAL_MCP=1 ile etkinleşir. Genel dağıtımda varsayılan kapalıdır.
 
-Depoya kullanıcı kayıtları, maç dökümleri veya gizli anahtarlar dahil edilmemiştir. Render DATABASE_URL ile Neon üzerinde match_archive tablosuna yazar. Mobil cihazlar yalnızca arşiv ekranında sunucudan okur. NVIDIA anahtarı AI ayarından cihazda saklanır. Yorumlar kullanıcının isteğiyle doğrudan NVIDIA üzerinden alınır.
+Depoya kullanıcı kayıtları, maç dökümleri veya gizli anahtarlar dahil edilmemiştir. Render DATABASE_URL ile Neon üzerinde match_archive tablosuna yazar. 
+## Mobil analiz günlüğü
+
+Canlı, Maç Önü ve Biten Maçlar sekmeleri aynı maç için başlama zamanı ve sadeleştirilmiş takım adlarıyla eşleştirme yapar. Sağlayıcı ad veya saat değiştirirse eşleşme kaçabilir. Maç önünde ekran çevresindeki kartlar için geçmiş sorgulanır. Kırmızı, sarı, yeşil ve gri sırasıyla yüksek, orta, düşük ve çok az baskı veya yetersiz veridir. Aynı grupta yükseliş önceliklidir. Renk gol ihtimali yüzdesi değildir.
+
+Ayarlar bölümünde NVIDIA anahtarı girildiğinde otomatik AI açıksa cihaz verileri doğrudan NVIDIA'ya yollar. Anahtar mobil cihazın anahtar deposunda tutulur. Yeniden değerlendirme canlıda skor değişince veya son yorumdan beş dakika sonra sıraya girer. Otomatik analizi kapatabilirsiniz. Uygulama kapalıyken analiz toplanmaz. Yıldızlı SportScore maçlarının yerel bildirimleri izin gerektirir ve arka planda gecikebilir.
+
+Mobil cihaz, motor ve NVIDIA yorumlarını, skorları, istatistikleri ve değerlendirmeleri kurulum başına rastgele bir belirteçle /v1/journal üzerinden Neon radar_events tablosuna gönderir. Anahtar ve favori listesi bu isteğe dahil edilmez. Bağlantı kesilince kayıtlar yerel sırada bekler. Uygulama verileri silinirse belirteç de kaybolur. Bu sürümde cihazlar arasında hesap eşleştirme yoktur.
+
+Uygulama açıkken sonuç kontrolü başlangıçtan yaklaşık 15 saniye sonra ve ardından beş dakikada bir bekleyen bir maç gününü tarar. Biten Maçlar sekmesi de seçili günü kontrol eder. Başarı yüzdesi, doğru öngörü sayısının değerlendirilebilir öngörülere oranıdır. Motor ve NVIDIA ayrı sayılır. Maç önünde ilk geçerli 1/X/2 ve tam skor, canlıda skor başına ilk geçerli gol yönü değerlendirilir. İki takım da daha sonra gol atmışsa sıralama için olay kaydı gerekir. Gol beklenirken maç aynı skorla bittiyse tahmin yanlıştır. Geçmişe dönük tahmin üretilmez.
