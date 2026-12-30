@@ -110,7 +110,7 @@ async function enrich(r,version){
   }
  }
 }
-let queue=[],running=0,drawTimer;
+let queue=[],running=0,drawTimer,scan=12;
 function scheduleDraw(){clearTimeout(drawTimer);drawTimer=setTimeout(draw,250)}
 function schedule(r,priority=false){
  if(!r||r.ready||r.loading||r.queued||(!r.live&&r.summary&&!priority))return;
@@ -150,6 +150,7 @@ function analysisBox(r){
  if(!r.summary)return '<span class="strip between"><b>İY / MS</b>'+esc(r.error||(r.ready?'Yeterli geçmiş yok':'Takım formu inceleniyor…'))+'</span>'+signal('Maç önü','Form ve detay');
  const parts=r.summary.split('\n');
  const p=parts[1].split("%").slice(1).map(x=>parseInt(x,10));
+ p[p.indexOf(Math.max(...p))]+=100-p.reduce((a,b)=>a+b,0);
  return '<span class="strip" style="display:block"><span class="between"><span>Skor tahmini</span><b>'+esc(parts[0])+'</b></span>'+bar(p)+'<span class="legend"><span class="mint">1 · %'+p[0]+'</span><span>X · %'+p[1]+'</span><span class="sky">2 · %'+p[2]+'</span></span></span>'+signal('Gol analizi',parts[2].replace('İki takım gol','KG'));
 }
 function cardBody(r){
@@ -159,12 +160,24 @@ function draw(){
  observer.disconnect();
  const q=$('search').value.trim().toLowerCase();
  let visible=rows.filter(r=>(!favs||favorites.has(r.key))&&[r.home,r.away,r.league].join(' ').toLowerCase().includes(q));
+ let rest=0,checking=0;
  if(only){
-  visible.slice(0,12).forEach(r=>schedule(r));
+  const need=visible.filter(r=>r.live||!r.summary||r.formModel);
+  need.slice(0,scan).forEach(r=>schedule(r));
+  checking=need.slice(0,scan).filter(r=>!r.ready).length;
+  rest=need.slice(scan).filter(r=>!r.ready).length;
   visible=visible.filter(r=>r.live?r.side!=null:r.summary);
  }
  $('meta').innerHTML='<b>'+visible.length+' maç</b><span>'+esc(busy?'Güncelleniyor…':warning||'TSİ · '+stamp)+'</span>';
  $('cards').innerHTML=visible.map(r=>'<article id="c'+r.idx+'" data-index="'+r.idx+'" class="'+(r.live?'live':'')+'">'+cardBody(r)+'</article>').join('')||'<div class="empty">'+(busy?'Maçlar yükleniyor…':favs?'Bu sekmede favori bulunamadı':only?'Filtreyle eşleşen analiz henüz yok':warning||'Bu listede maç yok')+'</div>';
+ if(only&&checking&&!visible.length)$('cards').innerHTML='<div class="empty">Analiz ediliyor · '+checking+' maç kaldı</div>';
+ if(only&&rest){
+  const more=document.createElement('button');
+  more.textContent='Sonraki '+Math.min(rest,12)+' maçı incele · '+rest+' kaldı';
+  more.className='more';
+  more.onclick=()=>{scan+=12;draw()};
+  $('cards').append(more);
+ }
  document.querySelectorAll('article').forEach(a=>observer.observe(a));
 }
 function showDetail(r){
@@ -214,8 +227,8 @@ $('modal').onclick=e=>{if(e.target===$('modal'))closePanel()};
 document.onkeydown=e=>{if(e.key==='Escape')closePanel()};
 $('fav').innerHTML=star;
 $('fav').onclick=()=>{favs=!favs;$('fav').classList.toggle('active',favs);draw()};
-$('filter').onclick=()=>{only=!only;$('filter').classList.toggle('active',only);draw()};
-$('search').oninput=draw;
+$('filter').onclick=()=>{scan=12;only=!only;$('filter').classList.toggle('active',only);draw()};
+$('search').oninput=()=>{scan=12;draw()};
 async function refresh(){
  clearTimeout(timer);
  if(document.hidden)return;
@@ -226,7 +239,7 @@ async function refresh(){
   if(v!==rev)return;
   const data=board(tab,now,raw);
   if(data.feeds.every(f=>f.error))throw Error();
-  rows=data.matches.map((r,i)=>Object.assign(r,{idx:i,key:r.time+'|'+r.home+'|'+r.away,live:tab===0}));
+  queue=[];rows=data.matches.map((r,i)=>Object.assign(r,{idx:i,key:r.time+'|'+r.home+'|'+r.away,live:tab===0}));
   stamp=tr(now).slice(-5);
   warning=data.partial?'Bazı veriler eksik · '+stamp:'';
   if(opened){

@@ -31,6 +31,12 @@ with sync_playwright() as p:
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
   page.screenshot(path=''+name+'detail.png')
   page.locator('#close').tap()
+  page.locator('#search').fill('Ankara')
+  assert page.locator('article').count()==1
+  page.locator('#search').fill('')
+  page.locator('#filter').tap()
+  assert page.locator('article').count()>=1
+  page.locator('#filter').tap()
   page.locator('.star').first.tap()
   page.locator('#fav').tap()
   assert page.locator('article').count()==1
