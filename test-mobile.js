@@ -33,7 +33,7 @@ assert.deepEqual(assess({pick:'1',exact:'2-1'},'2 – 1'),{result:true,exact:tru
 assert.deepEqual(assess({next:'2',score:'0-0'},'1-1'),{});
 assert.deepEqual(assess({next:'2',score:'0-0'},'1-1',[{home_score:0,away_score:1}]),{next:true});
 assert.deepEqual(assess({next:'1',score:'0-0'},'0-0'),{next:false});
-cut('const samples=new Map','function savePrefs');
+cut('function rankMatch','function savePrefs');
 const ranks=[{live:true,idx:0},{live:true,idx:1,level:2},{live:true,idx:2,level:3},{live:true,idx:3,level:1}];
 assert.deepEqual(ranks.sort(order).map(r=>r.idx),[2,1,3,0]);
 assert.equal(ranks.slice(1).sort(order)[0].idx,1);
@@ -65,3 +65,27 @@ const weaker={...match,stats:{'Shots on Target':[1,1],Corners:[2,1]}};
 assert.equal(liveTrend(weaker,before,now).next,1);
 assert.equal(liveTrend(weaker,before,now).projected,null);
 assert.equal(liveTrend(weaker,before,now,{'HT-normal--1':{n:12,hits:0}}).next,null);
+const history9=[];
+function tick(i,on,away=0,clock=String(50+i),score='1-0'){
+ const stats={'Shots on Target':[on,away],Corners:[on,away],'Dangerous Attacks':[on*2,away*2]};
+ const row={live:true,label:clock+' · '+score,pressure:68,side:0,stats};
+ const t=liveTrend(row,history9[0],now+i*60000,{},history9);
+ Object.assign(row,t,{trend:t});rankMatch(row);
+ history9.unshift({at:now+i*60000,id:'t'+i,minute:clock,score,data:{stats,...t}});
+ return row;
+}
+assert.equal(tick(0,7).level,0);
+for(let i=1;i<=10;i++){
+ const r=tick(i,i+7);
+ if(i===10){
+  assert.equal(r.level,3);
+  for(const w of [3,5,10])assert.deepEqual(r.windows[w].totals['Shots on Target'],[w,0]);
+ }
+}
+assert.notEqual(tick(11,17).level,3);
+assert.equal(tick(12,17,0,'HT').level,0);
+assert.equal(tick(13,18).next,null);
+assert.equal(tick(14,20,0,'64','2-0').level,0);
+assert.equal(tick(15,22,2,'65','2-0').next,null);
+assert.equal(liveTrend({...match,label:'45+ · 1-0'},null,now).critical,true);
+assert.equal(board(0,now,[JSON.stringify({matches:[{...live,status_text:'HT'}]})]).matches[0].label,'HT · 1-0');

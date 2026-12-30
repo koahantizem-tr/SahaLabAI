@@ -75,7 +75,7 @@ function board(tab,now,raw,date){
   var row={home:h,away:a,league:l||'',label:tr(t).slice(-5),time:t,summary:summary||'',url:url,sources:[src]};
   if(live){
    var score=live.home_score==null||live.away_score==null?'–':live.home_score+'-'+live.away_score;
-   row.label=(live.live_minute||live.status_text||'Canlı')+' · '+score;
+   row.label=(/^(ht|half[ -]?time|break|devre)$/i.test(live.status_text||'')?'HT':live.live_minute||live.status_text||'Canlı')+' · '+score;
    var id=url.replace(/\/+$/,'').split('/').pop();
    if(/^[a-z0-9]{5,40}$/i.test(id))row.detail=id+'|'+score;
   }

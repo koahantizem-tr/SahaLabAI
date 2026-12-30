@@ -15,7 +15,7 @@ Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
 
 ## Mobil uygulamalar
 
-Mobil sürüm 0.8, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
+Mobil sürüm 0.9, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
 
 - Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
 - iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
@@ -54,7 +54,7 @@ Uygulama açıkken sonuç kontrolü başlangıçtan yaklaşık 15 saniye sonra v
 
 ## 0.8 karşılaştırma ve değerlendirme
 
-Uygulama açıkken Canlı ekranında yaklaşık 61 saniye arayla alınan ölçümler karşılaştırılır. Aynı skor ve yarıda, 30 saniye ile dört dakika arası ölçümler kabul edilir. Gol, devre değişimi, eksik veri ve düzeltilen sayaçlar için sinyal bekletilir. Karttaki baskı yüzdesi gol olasılığı değildir. İY ve MS skor senaryosu mevcut skora bir gol ekler. Son beş dakika ve 45+ / 90+ sürelerinde skor senaryosu üretilmez. Yön için tekrarlanan baskı ve isabet gerekir. Devre ve bitiş skorları ayrı ölçülür. Detayda tüm ölçülebilir yorumlar işaretlenir. Özette ilk geçerli tahmin sayılır.
+Uygulama açıkken Canlı ekranında yaklaşık 61 saniye arayla alınan ölçümler karşılaştırılır. Aynı skor ve yarıda, 30 saniye ile 150 saniye arası ölçümler kabul edilir. Gol, devre değişimi, eksik veri ve düzeltilen sayaçlar için sinyal bekletilir. Karttaki baskı yüzdesi gol olasılığı değildir. İY ve MS skor senaryosu mevcut skora bir gol ekler. Son beş dakika ve 45+ / 90+ sürelerinde skor senaryosu üretilmez. Yön için tekrarlanan baskı ve isabet gerekir. Devre ve bitiş skorları ayrı ölçülür. Detayda tüm ölçülebilir yorumlar işaretlenir. Özette ilk geçerli tahmin sayılır.
 
 Motor skor farkının işareti, devre ve kritik süreye göre gruplandırılmış son 500 kayıtlı maçtan yararlanır. Aynı grupta 12 sonuçtan sonra yumuşatılmış isabet oranı gol yönü eşiğini sınırlı ölçüde ayarlar. Bu cihazdaki NVIDIA geçmişi de bağlam olarak gönderilir. Model ağırlıkları değişmez. Eşikler deneyseldir.
 
@@ -63,3 +63,7 @@ SportScore tablosunda yalnızca aynı müsabakanın aynı grubunda iki takım da
 ## Oran geçmişi
 
 Render, Football-Data.co.uk kaynağındaki sekiz birinci lig için üç sezonun ilk piyasa ortalamasını ve mevcut kapanış ortalamasını Neon üzerinde saklar. İlk değer kesin açılış anı değildir. Mobil uygulama /v1/market/YYYY-MM-DD ile İngiltere tarihine göre özet alır. Tarih, takım çifti ve ev/deplasman sırası eşleşmelidir. Aynı ligde son 1095 gün içinde, maç gününden önce biten karşılaşmalarda üç 1/X/2 değerinin her biri için ±0,50 uygulanır. İY → MS yüzdeleri yalnızca iki skoru da bilinen maçlardan hesaplanır. Kapanış karşılaştırması yalnızca biten maçta yapılır. Dağılım bilgi amaçlıdır. Veri sağlayıcısının ticari yeniden kullanım koşulları dağıtımdan önce ayrıca doğrulanmalıdır.
+
+## 0.9 canlı maç sıralaması
+
+Son ölçüm aralığı ile yaklaşık 3, 5 ve 10 dakikalık değişimlerin dakika başına hızları sırasıyla %50, %28, %15 ve %7 ağırlık alır. Yalnızca aynı skor ve devrede kesintisiz ölçülen aralıklar kullanılır. Eksik pencereler çıkarılır ve ağırlıklar yeniden ölçeklenir. Gerçek süre ve değişimler detay ekranındadır. Kırmızı için son aralıkta isabet, yüksek tempo, yön üstünlüğü ve o takım için gol sinyali gerekir. Kritik sürede son üç dakikada aynı tarafın iki isabeti aranır. Devre arasında tahmin durur. Renkler deneysel sinyallerdir, gol olasılığı yüzdesi vermez.

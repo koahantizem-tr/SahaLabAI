@@ -40,13 +40,13 @@ with sync_playwright() as p:
   page.wait_for_timeout(650)
   assert ('Sıradaki gol' if i==0 else 'Skor tahmini') in page.inner_text('body')
   if not i:
-   assert page.evaluate("rows.map(severity)")==['hot','mid','none']
+   assert page.evaluate("rows.map(severity)")==['none','none','none']
    assert page.evaluate("assess({score:'0-0',next:'2'},'1-1').next===undefined")
    assert page.evaluate("assess({score:'0-0',next:'2'},'1-1',[{home_score:0,away_score:1}]).next===true")
    assert page.evaluate("rows[0].next===null")
    page.evaluate("async()=>{Date.now=()=>Date.UTC(2026,11,30,10,21,1);stats[0].away+=2; stats[1].away++;sample.matches[0].live_minute='65';await refresh()}")
    page.wait_for_timeout(600)
-   assert page.evaluate("rows[0].next===1 && rows[0].trend.projected==='1-1'")
+   assert page.evaluate("rows[0].level===3 && rows[0].next===1 && rows[0].trend.projected==='1-1'")
    page.evaluate('refresh()')
    page.wait_for_timeout(400)
    assert page.evaluate('rows[0].cachedReading && rows[0].next===1')
