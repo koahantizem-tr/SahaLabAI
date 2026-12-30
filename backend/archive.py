@@ -21,7 +21,7 @@ WHERE (a.forecast IS NULL AND excluded.forecast IS NOT NULL)
 
 async def connect():
     import psycopg
-    return await psycopg.AsyncConnection.connect(url,connect_timeout=7,options='-c statement_timeout=6000')
+    return await psycopg.AsyncConnection.connect(url,connect_timeout=7)
 
 def payload(rows):
     return [{k:r.get(k) for k in ('kick','home','away','league','forecast','score')}
@@ -38,7 +38,8 @@ async def save(kind,rows):
                 await db.execute(SQL,(json.dumps(payload(rows)),))
             last[kind]=time.monotonic()+(55 if kind=='live' else 300)
         except Exception as exc:
-            print("archive", type(exc).__name__,getattr(exc,"sqlstate",None),flush=True)
+            reason = next((k for k in ('authentication','timeout','unsupported','permission','resolve','SSL','endpoint','connection refused','password','invalid') if k in str(exc)), 'other')
+            print('archive',type(exc).__name__,reason,getattr(exc,'sqlstate',None),flush=True)
             last[kind]=time.monotonic()+45
 
 async def recent():
