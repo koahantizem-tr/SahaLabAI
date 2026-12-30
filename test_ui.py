@@ -141,4 +141,7 @@ with sync_playwright() as p:
  assert page.evaluate("liveHistory(rows[0]).includes('Son kayıttan beri')")
  page.evaluate("async()=>{testPlan='week';await verify();settings()}")
  assert not page.locator('#historyBtn').count() and not page.locator('#issuePass').count()
+ page.evaluate("async()=>{testPlan='invalid';await verify();settings()}")
+ assert page.evaluate("allowed && !ownerAccess() && document.getElementById('gate').hidden")
+ assert not page.locator('#historyBtn').count() and page.locator('#adminLogin').count()
  b.close()

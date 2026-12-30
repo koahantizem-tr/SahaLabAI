@@ -1094,6 +1094,7 @@ function nativeAI(op,value=''){
   else receive(id,0,'');
  });
 }
+const requireLicense=false;
 let allowed=false,checking=false,pass=null,expiryTimer,verifyTimer;
 const plans={trial:'5 dakika',week:'7 gün',fortnight:'15 gün',month:'1 ay',unlimited:'Sınırsız',owner:'Yönetici'};
 async function license(op,extra={}){
@@ -1106,7 +1107,37 @@ function lock(message){
  if(!$('modal').hidden)closePanel();
  document.body.style.overflow='hidden';
 }
+async function openAccess(code,resume){
+ if(checking)return;
+ checking=true;
+ const first=!allowed;
+ allowed=true;
+ $('gate').hidden=true;
+ if(first){pass=null;document.body.style.overflow=''}
+ clearTimeout(verifyTimer);
+ const timeout=setTimeout(()=>{if(first&&checking&&!pass)refresh()},1200);
+ let message='';
+ try{
+  const info=await license(code?'activate':'status',{code});
+  pass=info.plan==='owner'?info:null;
+  if(code&&!pass)message='Yönetici doğrulanamadı.';
+ }catch{
+  pass=null;message='Yönetici servisine ulaşılamadı.';
+ }finally{
+  clearTimeout(timeout);checking=false;
+  verifyTimer=setTimeout(()=>verify('',false),120000);
+ }
+ if(first||resume||code){
+  needsRestore=ownerAccess();refresh();flush();
+  if(first)setTimeout(sweepFinals,15000);
+ }
+ if(code&&$('adminLogin')){
+  if(ownerAccess())settings();
+  else $('adminNote').textContent=message;
+ }
+}
 async function verify(code='',resume=true){
+ if(!requireLicense)return openAccess(code,resume);
  if(checking)return;
  checking=true;
  if(!allowed){
@@ -1135,6 +1166,15 @@ async function verify(code='',resume=true){
 $('unlock').onsubmit=e=>{e.preventDefault();const value=$('passCode').value.trim();if(value)verify(value)};
 $('checkPass').onclick=()=>verify();
 function passSettings(){
+ if(!requireLicense&&!ownerAccess()){
+  $('detail').insertAdjacentHTML('afterbegin','<details><summary>Yönetici girişi</summary><input id="adminCode" type="password" autocomplete="off" placeholder="Yönetici anahtarı"><button class="more" id="adminLogin">Doğrula</button><p id="adminNote"></p></details>');
+  $('adminLogin').onclick=()=>{
+   if(checking){$('adminNote').textContent='Kontrol sürüyor, tekrar dene.';return}
+   const code=$('adminCode').value.trim();
+   if(code){$('adminCode').value='';verify(code)}
+  };
+  return;
+ }
  if(!pass)return;
  $('detail').insertAdjacentHTML('afterbegin','<p class="mint">Lisans · '+plans[pass.plan]+(pass.expires?' · '+tr(Date.parse(pass.expires))+' TSİ':'')+'</p><div id="passAdmin"></div>');
  if(pass.plan!=='owner')return;
