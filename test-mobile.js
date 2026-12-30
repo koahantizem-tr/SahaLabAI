@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+require('node:vm').runInThisContext(require('node:fs').readFileSync('mobile/engine.js','utf8'));
+const now=Date.UTC(2026,11,30,8),raw=plan(1,now).map((_,i)=>i===2?'[]':'{"matches":[]}');
+assert.equal(raw.length,17);
+const game={team1:'A',team2:'B',date:'2026-12-30',time:'20:00'};
+raw[3]=JSON.stringify({matches:[game]});
+raw[4]=JSON.stringify({matches:Array(6).fill({...game,date:'2026-05-01',score:{ft:[2,1]}})});
+raw[1]=JSON.stringify({matches:[{home:'A FC',away:'B',time:'2026-12-30T20:00:00Z',status:'upcoming'}]});
+let rows=board(1,now,raw).matches;
+assert.equal(rows.length,1);assert.equal(rows[0].label,'23:00');assert.match(rows[0].summary,/İY —  ·  MS/);
+assert.equal(tr(utc('2026-07-01T20:00',1)),'2026-07-01 21:00');
+let live={home:'A',away:'B',time:'2026-12-30T07:00:00Z',status:'live',home_score:1,away_score:0,url:'/football/demo1/',id:'demo1',stats:[{label:'Corners',home:0,away:3}]};
+let key=board(0,now,[JSON.stringify({matches:[live]})]).matches[0].detail;
+assert.equal(report(key,JSON.stringify({match:live})),'Korner  0 – 3');
+assert.match(report('demo1|0-0',JSON.stringify({match:live})),/değişti/);
+assert.equal(board(1,now,raw.map(()=>'' )).matches.length,0);

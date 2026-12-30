@@ -18,7 +18,7 @@ import org.json.*;
 
 public class MainActivity extends Activity {
     static final int BG=0xff09141f, CARD=0xff152838, WHITE=0xffeef7ff, MINT=0xff68edc1, GRAY=0xffb3c7d9;
-    final String[] paths={"live","today","tomorrow"};
+    
     final Button[] tabs=new Button[3];
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newFixedThreadPool(4);
@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     final Runnable poll=()->load(false);
     int tab, epoch;
     boolean active;
-    String server;
+
     TextView status;
     EditText search;
     ListView list;
@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        server=getPreferences(0).getString("server","");
+
         tab=state==null?0:state.getInt("tab",0);
         LinearLayout root=box(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         root.setOnApplyWindowInsetsListener((v,in)->{
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         });
         LinearLayout head=box(LinearLayout.HORIZONTAL);
         TextView title=text("◉ SahaLabAI",23,WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);head.addView(title,flex());
-        Button config=button("Sunucu");config.setOnClickListener(v->settings());head.addView(config);root.addView(head);
+        root.addView(head);
         LinearLayout nav=box(LinearLayout.HORIZONTAL);
         String[] labels={"● Canlı","Bugün","Yarın"};
         for(int i=0;i<3;i++){
@@ -86,45 +86,77 @@ public class MainActivity extends Activity {
         LinearLayout sources=box(LinearLayout.HORIZONTAL);
         sources.addView(link("Powered by SportScore","https://sportscore.com/"),flex());
         sources.addView(link("OpenLigaDB · ODbL","https://openligadb.de/lizenz"));
-        root.addView(sources);status=text("",14,GRAY);root.addView(status);
+        sources.addView(link("OpenFootball","https://github.com/openfootball/football.json"));root.addView(sources);status=text("",14,GRAY);root.addView(status);
         list=new ListView(this);list.setAdapter(adapter);list.setDividerHeight(dp(8));
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
-        if(server.isEmpty())settings();
     }
-    void settings(){
-        EditText input=new EditText(this);input.setHint("https://…onrender.com");input.setText(server);input.setSingleLine(true);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Render HTTPS adresi").setView(input)
-            .setPositiveButton("Bağlan",null).setNegativeButton("Kapat",null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String base=input.getText().toString().trim().replaceAll("/+$","");
+    final ExecutorService pool=Executors.newFixedThreadPool(5);
+    final Map<String,String> cache=new ConcurrentHashMap<>();
+    final Map<String,Long> expiry=new ConcurrentHashMap<>();
+    final Object[] gates={new Object(),new Object(),new Object(),new Object(),new Object(),new Object(),new Object(),new Object()};
+    String readAll(InputStream stream)throws Exception{
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8))){
+            StringBuilder out=new StringBuilder();String line;
+            while((line=reader.readLine())!=null)out.append(line).append('\n');
+            return out.toString();
+        }
+    }
+    String download(String url)throws Exception{
+        synchronized(gates[url.hashCode()&7]){
+            long now=SystemClock.elapsedRealtime();
+            if(expiry.getOrDefault(url,0L)>now)return cache.getOrDefault(url,"");
+            HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+            c.setConnectTimeout(7000);c.setReadTimeout(12000);
+            c.setRequestProperty("Accept","application/json");
             try{
-                URI u=new URI(base);
-                if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||!u.getPath().isEmpty()||u.getQuery()!=null||u.getFragment()!=null)throw new IllegalArgumentException();
-                server=base;getPreferences(0).edit().putString("server",base).apply();dialog.dismiss();load(true);
-            }catch(Exception e){input.setError("Geçerli bir HTTPS adresi girin");}
-        });
+                int status=c.getResponseCode();
+                if(status!=200){
+                    cache.remove(url);
+                    expiry.put(url,now+(status==429?300000L:30000L));
+                    return "";
+                }
+                String data=readAll(c.getInputStream());
+                cache.put(url,data);
+                expiry.put(url,SystemClock.elapsedRealtime()+(url.contains("sportscore.com")?60000L:21600000L));
+                return data;
+            }finally{c.disconnect();}
+        }
     }
-    JSONObject get(String url)throws Exception{
-        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
-        c.setConnectTimeout(15000);c.setReadTimeout(90000);c.setUseCaches(false);c.setInstanceFollowRedirects(false);
+    String runModel(JSONObject input)throws Exception{
+        org.mozilla.javascript.Context ctx=org.mozilla.javascript.Context.enter();
         try{
-            if(c.getResponseCode()!=200)throw new IOException();
-            try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
-                StringBuilder out=new StringBuilder();String line;
-                while((line=reader.readLine())!=null)out.append(line);
-                return new JSONObject(out.toString());
-            }
-        }finally{c.disconnect();}
+            ctx.setOptimizationLevel(-1);
+            org.mozilla.javascript.Scriptable scope=ctx.initSafeStandardObjects();
+            ctx.evaluateString(scope,readAll(getAssets().open("engine.js")),"engine",1,null);
+            org.mozilla.javascript.Function fn=(org.mozilla.javascript.Function)scope.get("run",scope);
+            return org.mozilla.javascript.Context.toString(fn.call(ctx,scope,scope,new Object[]{input.toString()}));
+        }finally{org.mozilla.javascript.Context.exit();}
+    }
+    JSONObject localFeed(int index)throws Exception{
+        JSONObject input=new JSONObject().put("tab",index).put("now",System.currentTimeMillis());
+        JSONArray urls=new JSONArray(runModel(input)),raw=new JSONArray();
+        List<Future<String>> jobs=new ArrayList<>();
+        for(int i=0;i<urls.length();i++){
+            String url=urls.getString(i);
+            jobs.add(pool.submit(()->download(url)));
+        }
+        boolean success=false;
+        for(Future<String> job:jobs){
+            String s="";
+            try{s=job.get();}catch(ExecutionException ignored){}
+            raw.put(s);if(!s.isEmpty())success=true;
+        }
+        if(!success)throw new IOException();
+        return new JSONObject(runModel(input.put("raw",raw)));
     }
     void load(boolean clear){
         ui.removeCallbacks(poll);int seq=++epoch;
         for(int i=0;i<3;i++){tabs[i].setTextColor(tab==i?BG:WHITE);tabs[i].setBackground(bg(tab==i?MINT:CARD));}
         if(clear){games=new JSONArray();filter();}
-        if(server.isEmpty()){status.setText("Sunucu adresini girin");return;}
-        String url=server+"/feed/"+paths[tab];status.setText("Güncelleniyor…");
+        int index=tab;status.setText("Güncelleniyor…");
         io.execute(()->{
             JSONObject result;
-            try{result=get(url);}catch(Exception e){result=null;}
+            try{result=localFeed(index);}catch(Exception e){result=null;}
             final JSONObject data=result;
             ui.post(()->{
                 if(!active||seq!=epoch)return;
@@ -146,11 +178,11 @@ public class MainActivity extends Activity {
     }
     void stats(String id){
         if(!loading.add(id))return;
-        String url=server+"/detail/"+Uri.encode(id);int seq=epoch;
+        String url="https://sportscore.com/api/v1/match/?sport=football&id="+Uri.encode(id.substring(0,id.indexOf('|')));int seq=epoch;
         adapter.notifyDataSetChanged();
         io.execute(()->{
             String result;
-            try{result=get(url).getString("summary");}catch(Exception e){result="Detay alınamadı. Yeniden deneyin.";}
+            try{result=new JSONObject(runModel(new JSONObject().put("key",id).put("raw",download(url)))).getString("summary");}catch(Exception e){result="Detay alınamadı. Yeniden deneyin.";}
             final String msg=result;
             ui.post(()->{if(seq==epoch&&active){details.put(id,msg);loading.remove(id);adapter.notifyDataSetChanged();}});
         });
@@ -182,5 +214,5 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);}
     @Override protected void onResume(){super.onResume();active=true;load(true);}
     @Override protected void onPause(){active=false;epoch++;ui.removeCallbacks(poll);super.onPause();}
-    @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){io.shutdownNow();pool.shutdownNow();super.onDestroy();}
 }

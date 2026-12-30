@@ -1,6 +1,6 @@
 # SahaLabAI
 
-Tek FastAPI servisine bağlı web, SwiftUI ve Android uygulamaları. Ücretli anahtar veya veritabanı bağlantısı gerekmez. Sunucu kapanınca geçici veriler silinir. Tahminler deneyseldir.
+Web servisi, SwiftUI ve Android uygulamaları birbirinden bağımsız çalışır. Ücretli anahtar veya veritabanı bağlantısı gerekmez. Sunucu kapanınca geçici veriler silinir. Tahminler deneyseldir.
 
 ## Render ve yerel test
 
@@ -15,7 +15,7 @@ Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
 
 ## Mobil uygulamalar
 
-İlk açılışta Render’ın verdiği HTTPS kök adresini Sunucu ayarına girin. Sonuna /feed eklemeyin. Adres yalnız cihazda saklanır. Açıkken canlı liste dakikada bir, program beş dakikada bir istenir. Sunucunun program önbelleği on dakikadır.
+Mobil sürüm 0.4 internet üzerinden kaynaklara doğrudan bağlanır. Render adresi gerekmez. Her pakete mobile/engine.js gömülür. iOS JavaScriptCore, Android Rhino ile cihazda hesaplar. Canlı liste 60 saniye, program 5 dakika arayla yenilenir. Test için depo kökünde node test-mobile.js çalıştırın.
 
 - Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
 - iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
