@@ -67,3 +67,9 @@ Render, Football-Data.co.uk kaynağındaki sekiz birinci lig için üç sezonun 
 ## 0.9 canlı maç sıralaması
 
 Son ölçüm aralığı ile yaklaşık 3, 5 ve 10 dakikalık değişimlerin dakika başına hızları sırasıyla %50, %28, %15 ve %7 ağırlık alır. Yalnızca aynı skor ve devrede kesintisiz ölçülen aralıklar kullanılır. Eksik pencereler çıkarılır ve ağırlıklar yeniden ölçeklenir. Gerçek süre ve değişimler detay ekranındadır. Kırmızı için son aralıkta isabet, yüksek tempo, yön üstünlüğü ve o takım için gol sinyali gerekir. Kritik sürede son üç dakikada aynı tarafın iki isabeti aranır. Devre arasında tahmin durur. Renkler deneysel sinyallerdir, gol olasılığı yüzdesi vermez.
+
+## 0.10 erişim ve ölçüm geçmişi
+
+Sunucu şemasında backend/access.sql gerekir. Tek yönetici anahtarı ilk etkinleştirildiği kuruluma bağlanır. İlk kod ve anahtarlar depoda tutulmaz. Sunucuda kodun özeti kayıtlıdır. Kodlar kaybolduğunda aynısı tekrar gösterilmez. Yönetici ayarlarından süre değiştirildiğinde etkin üyeliğin süresi o andan başlar. Yeni kod işlemi eski cihazı çıkarır ve sonraki etkinleştirmede süre başlar. İptal ile anahtar geçersiz olur. Mobil istemci açılış, geri dönüş ve iki dakika arayla doğrulama ister. Telefon veya imza değişimi yönetici için veritabanında ayrı kurtarma gerektirebilir.
+
+Özel arşiv ve geçmiş oran uçları artık yalnızca yetkisi doğrulanmış yöneticiye POST /v1/journal üzerinden sunulur. Normal kullanıcıların ölçümleri cihazda kalır. Yönetici için uygulama son 14 motor kaydını yerel geçmişle birleştirir. Son ölçüm ile güncel ölçüm arasında 150 saniyeden fazla varsa aradaki net fark saklanır, kısa dönem baskısı için yeni ölçüm beklenir. Uygulama kapalıyken ara istatistik üretilmez.

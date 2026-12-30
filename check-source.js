@@ -52,3 +52,10 @@ inspectSchema('fixtures/?sport=football&status=upcoming&limit=2').catch(e=>conso
  console.log('License probe',op,r.status,(await r.json()).error);
  }
 })().catch(e=>console.log(e.name));
+(async()=>{
+ const host='https://sahalabai.onrender.com';
+ for (const path of ['/archive','/v1/market/2026-12-30']){
+  const res=await fetch(host+path,{signal:AbortSignal.timeout(25000)});
+  console.log('Private route',path,res.status);
+ }
+})().catch(e=>console.log(e.name));
