@@ -491,6 +491,7 @@ async def history_api():
 import hashlib
 import json
 from fastapi import Request
+import access_keys
 journal_window = deque()
 
 @app.post("/v1/journal")
@@ -515,6 +516,7 @@ async def journal(request: Request):
         body=json.loads(buf)
         events=body.get('events',[])
         keys=body.get('keys',[])
+        if not isinstance(body.get('access',{}),dict): raise ValueError()
         if not isinstance(events,list) or len(events)>24 or not isinstance(keys,list) or len(keys)>200:
             raise ValueError()
         if any(not isinstance(k,str) or len(k)>360 for k in keys):
@@ -529,6 +531,13 @@ async def journal(request: Request):
     except (ValueError,KeyError,TypeError,AttributeError,RecursionError):
         raise HTTPException(400)
     async with await archive.connect() as db:
+        if 'access' in body:
+            return await access_keys.handle(db,device,body['access'])
+        if body.get('resume') and keys:
+            cur=await db.execute("""SELECT snapshot FROM (SELECT snapshot,row_number() OVER
+             (PARTITION BY match_key ORDER BY (snapshot->>'at') DESC) AS rn FROM public.radar_events
+             WHERE device=%s AND phase='live' AND source='engine' AND match_key=ANY(%s)) AS t WHERE rn<=14""",(device,keys[:24]))
+            return {'events':[row[0] for row in await cur.fetchall()]}
         if clean:
             await db.execute("""INSERT INTO public.radar_events(device,event_id,match_key,phase,source,snapshot)
             SELECT %s, obj->>'id',obj->>'key',obj->>'phase',obj->>'source',obj
