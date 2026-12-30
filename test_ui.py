@@ -13,8 +13,9 @@ with sync_playwright() as p:
  let obj={matches:[]},m=sample.matches.find(g=>url.endsWith(g.url.split('/').slice(-2)[0]));
  if(url.includes('football/live'))obj=sample;
  if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:stats.map(x=>x.label==='Shots on Target'?{...x,home:10}:x)}};
+ if(url.includes('id=past'))obj={match:{id:url.split('=').pop(),status:'finished',home_ht_score:1,away_ht_score:0}};
  if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:'upcoming',time:new Date(Date.now()+600000+i*60000).toISOString()}))};
- if(url.includes('/team/'))obj={matches:Array.from({length:8},(_,i)=>({home_slug:url.split('slug=')[1].split('&')[0],away_slug:'b',home:'Team',away:'Opponent',home_score:i%3+1,away_score:1,home_ht_score:1,away_ht_score:0,time:new Date(Date.now()-86400000*(i+1)).toISOString(),status:'finished'}))};
+ if(url.includes('/team/'))obj={matches:Array.from({length:8},(_,i)=>({home_slug:url.split('slug=')[1].split('&')[0],away_slug:'b',home:'Team',away:'Opponent',home_score:i%3+1,away_score:1,url:'/football/match/past'+i+'/',time:new Date(Date.now()-86400000*(i+1)).toISOString(),status:'finished'}))};
  if(url.includes('openligadb'))obj=[];
  setTimeout(()=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(obj))))),20)
  }}''')
@@ -26,7 +27,8 @@ with sync_playwright() as p:
   print(page.inner_text('body')[:340])
   page.screenshot(path=''+name+'.png',timeout=3000)
   page.locator('article .open').first.tap(timeout=2000)
-  page.wait_for_timeout(150)
+  page.wait_for_timeout(350)
+  if i: assert 'İY —' not in page.inner_text('#detail')
   assert page.is_visible('#modal')
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
   page.screenshot(path=''+name+'detail.png')

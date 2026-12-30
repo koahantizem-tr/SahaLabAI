@@ -65,7 +65,7 @@ function past(payload,slug,now){
   const pair=(a,b)=>[a,b].every(n=>/^\d+$/.test(String(n)))?(own?[+a,+b]:[+b,+a]):null;
   const ft=pair(m.home_score,m.away_score);
   if(!ft)continue;
-  seen.add(t);out.push({ft,ht:pair(m.home_ht_score,m.away_ht_score),op:own?m.away:m.home,date:tr(t).slice(0,10)});
+  seen.add(t);out.push({ft,own,id:String(m.url||'').split('/').filter(Boolean).pop(),ht:pair(m.home_ht_score,m.away_ht_score),op:own?m.away:m.home,date:tr(t).slice(0,10)});
   if(out.length===10)break;
  }
  return out;
@@ -79,6 +79,35 @@ function recentForecast(form){
   games.push({team1:i?'other':'A',team2:i?'B':'other',score});
  }));
  return predict('A','B',games);
+}
+async function halves(r){
+ if(!r.form||r.halfBusy||r.halfDone||!r.summary||!r.summary.includes('İY —'))return;
+ r.halfBusy=true;
+ showDetail(r);
+ try{
+  for(let i=0;i<7&&opened===r;i++){
+   const jobs=r.form.map(async list=>{
+    if(list.filter(x=>x.ht).length>=5)return;
+    const g=list[i];
+    if(!g||g.ht||!g.id||!/^[a-z0-9]{5,40}$/i.test(g.id))return;
+    try{
+     const m=JSON.parse(await fetchRaw(ss+'match/?sport=football&id='+g.id,86400000)).match;
+     if(m.status!=='finished'||m.id!==g.id)return;
+     const scores=g.own?[m.home_ht_score,m.away_ht_score]:[m.away_ht_score,m.home_ht_score];
+     if(scores.every((v,j)=>/^\d+$/.test(String(v))&&+v<=g.ft[j]))g.ht=scores.map(Number);
+    }catch(e){}
+   });
+   await Promise.all(jobs);
+   if(r.form.every(list=>list.filter(x=>x.ht).length>=5))break;
+  }
+  const f=recentForecast(r.form);
+  if(f&&!f.includes('İY —'))r.summary=r.summary.replace('İY —',f.split('  ·')[0]);
+  r.halfDone=opened===r;
+ }finally{
+  r.halfBusy=false;
+  if(rows[r.idx]===r&&$('c'+r.idx))$('c'+r.idx).innerHTML=cardBody(r);
+  if(opened===r)showDetail(r);
+ }
 }
 function matchID(r){return r.url.replace(/\/+$/,'').split('/').pop()}
 async function enrich(r,version){
@@ -97,6 +126,16 @@ async function enrich(r,version){
     return past(JSON.parse(raw),slug,Math.min(Date.now(),r.time));
    }));
    r.form=form;
+   for(const list of form)for(const g of list){
+    const saved=memo.get(ss+'match/?sport=football&id='+g.id);
+    if(!g.ht&&saved&&saved.until>Date.now()){
+     try{
+      const pastMatch=JSON.parse(saved.data).match;
+      const pair=g.own?[pastMatch.home_ht_score,pastMatch.away_ht_score]:[pastMatch.away_ht_score,pastMatch.home_ht_score];
+      if(pastMatch.status==='finished'&&pastMatch.id===g.id&&pair.every((x,j)=>/^\d+$/.test(String(x))&&+x<=g.ft[j]))g.ht=pair.map(Number);
+     }catch(e){}
+    }
+   }
    if(!r.summary){r.summary=recentForecast(form);r.formModel=!!r.summary}
   }
  }catch(e){r.error=e.message==='Skor güncelleniyor'?e.message:'Ayrıntılı veri alınamadı'}
@@ -105,7 +144,7 @@ async function enrich(r,version){
   if(version===rev){
    const card=$('c'+r.idx);
    if(card)card.innerHTML=cardBody(r);
-   if(opened===r)showDetail(r);
+   if(opened===r){showDetail(r);halves(r)}
    if(only)scheduleDraw();
   }
  }
@@ -193,12 +232,14 @@ function showDetail(r){
   html+='<h3>'+esc(tr(r.time).slice(0,10).split('-').reverse().join('.'))+' · '+r.label+' TSİ</h3>';
   if(r.summary)html+='<p>'+(r.formModel?'İki takımın son maçlarına':'İç saha ve deplasman geçmişine')+' göre Poisson tahmini. 1 ev sahibi, X beraberlik, 2 deplasman. KG iki takımın da gol atmasıdır.</p>';
   else html+='<p>Skor tahmini için iki takımın da en az beş önceki sonucu gerekir. İlk yarı ayrıca hesaplanır.</p>';
+  if(r.halfBusy)html+='<p>İlk yarı sonuçları inceleniyor…</p>';
+  if(r.halfDone&&r.summary.includes('İY —'))html+='<p>İY için yeterli doğrulanmış devre skoru yok.</p>';
   if(!r.ready)html+='<p>Form verisi aranıyor…</p>';
   if(r.form)r.form.forEach((list,i)=>{
    html+='<h3>'+esc(i?r.away:r.home)+' · '+list.length+' maç</h3>';
    if(!list.length){html+='<p>Geçmiş sonuç alınamadı.</p>';return}
    html+='<div class="metrics">'+['Galibiyet','Beraberlik','Mağlubiyet'].map((x,j)=>'<span>'+x+'<b>'+list.filter(g=>Math.sign(g.ft[0]-g.ft[1])===1-j).length+'</b></span>').join('')+'</div>';
-   html+=list.slice(0,5).map(g=>'<div class="between event"><small>'+esc(g.date.slice(5).split('-').reverse().join('.'))+'</small><span class="cut">'+esc(g.op)+'</span><b>'+g.ft.join('–')+'</b></div>').join('');
+   html+=list.slice(0,5).map(g=>'<div class="between event"><small>'+esc(g.date.slice(5).split('-').reverse().join('.'))+'</small><span class="cut">'+esc(g.op)+'</span><small>'+(g.ht?'İY '+g.ht.join('–'):'')+'</small><b>'+g.ft.join('–')+'</b></div>').join('');
   });
  }
  html+='<p>'+esc(r.sources.join(' · '))+'</p>';
@@ -220,7 +261,7 @@ $('cards').onclick=e=>{
  opened=r;$('modal').hidden=false;document.body.style.overflow='hidden';
  showDetail(r);document.querySelector('.sheet').scrollTop=0;
  if(r.queued){queue=queue.filter(x=>x!==r);r.queued=false}
- if(!r.ready&&!r.loading)enrich(r,rev);
+ if(!r.ready&&!r.loading)enrich(r,rev);else if(r.ready)halves(r);
 };
 $('close').onclick=closePanel;
 $('modal').onclick=e=>{if(e.target===$('modal'))closePanel()};

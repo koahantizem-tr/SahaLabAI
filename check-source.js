@@ -9,6 +9,13 @@ vm.runInThisContext(source.slice(source.indexOf('const names='),source.indexOf('
   if(!response.ok){console.log('Team API',response.status);break}
   const data=await response.json();
   const games=past(data,slug,Date.now());
+  if(games.length&&/^[a-z0-9]{5,40}$/i.test(games[0].id)){
+   const res=await fetch(ss+'match/?sport=football&id='+games[0].id,{signal:AbortSignal.timeout(10000)});
+   if(res.ok){
+    const m=(await res.json()).match;
+    console.log('Full detail:',m.status,m.id===games[0].id,m.home_ht_score!=null&&m.away_ht_score!=null);
+   }
+  }
   console.log(slug,'recent:',games.length,'halves:',games.filter(g=>g.ht).length,'keys:',Object.keys(data).join(','));
  }
 })().catch(err=>console.log(err.name));
