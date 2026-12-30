@@ -6,10 +6,10 @@ function tr(t){
  var d=new Date(t+10800000);
  return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())+' '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes());
 }
-function plan(tab,now){
+function plan(tab,now,date){
  if(tab===0)return [ss+'football/live/'];
- var t=now+(tab-1)*86400000,d=tr(t),y=+d.slice(0,4)-(Number(d.slice(5,7))<7?1:0);
- var urls=[t-86400000,t].map(function(ms){return ss+'fixtures/?sport=football&date='+tr(ms).slice(0,10)+'&status=upcoming&limit=200'});
+ var t=date?utc(date+'T12:00Z'):now+(tab-1)*86400000,d=tr(t),y=+d.slice(0,4)-(Number(d.slice(5,7))<7?1:0);
+ var urls=[t-86400000,t].map(function(ms){return ss+'fixtures/?sport=football&date='+tr(ms).slice(0,10)+(tab===2?'&status=finished':'&status=upcoming')+'&limit=200'});
  urls.push('https://api.openligadb.de/getmatchdata/bl1/'+y);
  Object.keys(zones).forEach(function(c){
   [y,y-1].forEach(function(a){urls.push('https://raw.githubusercontent.com/openfootball/football.json/master/'+a+'-'+pad(a+1)+'/'+c+'.1.json')});
@@ -61,10 +61,10 @@ function predict(home,away,history){
  return 'İY '+(h?h.score:'—')+'  ·  MS '+f.score+'\n1/X/2  '+f.prob.map(pct).join(' / ')+'\n3+ gol '+pct(f.over)+'  ·  İki takım gol '+pct(f.both);
 }
 function clean(s){return s.toLowerCase().replace(/\b(fc|afc|cf|sl|sk|ac|sc|fk|club)\b/g,'').replace(/utd/g,'united').replace(/[ .-]/g,'')}
-function board(tab,now,raw){
- var day=tr(now+(tab-1)*86400000).slice(0,10),all=[],seen={},feeds=[];
+function board(tab,now,raw,date){
+ var day=date||tr(now+(tab-1)*86400000).slice(0,10),history=tab===2,all=[],seen={},feeds=[];
  function add(h,a,l,t,src,url,summary,live,meta){
-  if(!h||!a||!isFinite(t)||(!live&&(t<=now||tr(t).slice(0,10)!==day)))return;
+  if(!h||!a||!isFinite(t)||(!live&&((!history&&t<=now)||tr(t).slice(0,10)!==day)))return;
   var key=t+'|'+clean(h)+'|'+clean(a),old=seen[key];
   if(old){
    if(summary)old.summary=summary;
@@ -78,6 +78,7 @@ function board(tab,now,raw){
    var id=url.replace(/\/+$/,'').split('/').pop();
    if(/^[a-z0-9]{5,40}$/i.test(id))row.detail=id+'|'+score;
   }
+  if(history)row.final=meta&&meta.home_score!=null&&meta.away_score!=null?meta.home_score+' – '+meta.away_score:'—';
   if(meta){row.slugs=[meta.home_slug,meta.away_slug];row.country=meta.country;row.logos=[meta.home_logo,meta.away_logo]}
   seen[key]=row;all.push(row);
  }
@@ -88,19 +89,19 @@ function board(tab,now,raw){
   return r||[];
  });
  data.slice(0,2).forEach(function(rows){rows.forEach(function(m){
-  if(m.status!==(tab?'upcoming':'live'))return;
+  if(m.status!==(history?'finished':tab?'upcoming':'live'))return;
   add(m.home,m.away,m.competition,utc(m.time),'SportScore','https://sportscore.com/'+String(m.url||'').replace(/^\/+/,''),'',tab?null:m,m);
  })});
  if(tab){
   Object.keys(zones).forEach(function(c,k){
    var current=data[3+2*k],past=data[4+2*k].concat(current).filter(function(m){return m.date<tr(now).slice(0,10)&&m.score}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
    current.forEach(function(m){
-    if(!m.time||(m.score&&m.score.ft))return;
-    var t=utc(m.date+'T'+m.time,zones[c]);if(t<=now||tr(t).slice(0,10)!==day)return;
-    add(m.team1,m.team2,({en:'Premier League',it:'Serie A',fr:'Ligue 1',pt:'Primeira Liga',de:'Bundesliga',nl:'Eredivisie',es:'La Liga'})[c],t,'OpenFootball',of,predict(m.team1,m.team2,past.filter(function(g){return g.date<m.date})));
+    if(!m.time||!!(m.score&&m.score.ft)!==history)return;
+    var t=utc(m.date+'T'+m.time,zones[c]);if(history&&t>now||(!history&&t<=now)||tr(t).slice(0,10)!==day)return;
+    add(m.team1,m.team2,({en:'Premier League',it:'Serie A',fr:'Ligue 1',pt:'Primeira Liga',de:'Bundesliga',nl:'Eredivisie',es:'La Liga'})[c],t,'OpenFootball',of,history?'':predict(m.team1,m.team2,past.filter(function(g){return g.date<m.date})),null,history?{home_score:m.score.ft[0],away_score:m.score.ft[1]}:null);
    });
   });
-  data[2].forEach(function(m){if(!m.matchIsFinished&&m.team1&&m.team2)add(m.team1.teamName,m.team2.teamName,m.leagueName,utc(m.matchDateTimeUTC),'OpenLigaDB','https://www.openligadb.de/')});
+  data[2].forEach(function(m){if(!history&&!m.matchIsFinished&&m.team1&&m.team2)add(m.team1.teamName,m.team2.teamName,m.leagueName,utc(m.matchDateTimeUTC),'OpenLigaDB','https://www.openligadb.de/')});
  }
  return {matches:all.sort(function(a,b){return a.time-b.time}),feeds:feeds,partial:feeds.some(function(f){return f.error!==''})||data.slice(0,2).some(function(a){return a.length>=200})};
 }

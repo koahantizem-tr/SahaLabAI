@@ -3,6 +3,7 @@ import WebKit
 
 @main
 struct SahaLabAI: App {
+    @UIApplicationDelegateAdaptor(GoalDelegate.self) var delegate
     var body: some Scene {
         WindowGroup { Radar().preferredColorScheme(.dark).background(Color(red:0.031,green:0.059,blue:0.102).ignoresSafeArea()) }
     }

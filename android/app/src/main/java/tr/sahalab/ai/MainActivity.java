@@ -67,19 +67,21 @@ public class MainActivity extends Activity {
             return new String(c.doFinal(Base64.decode(prefs.getString("val",""),0)),"UTF-8");
         }
         @JavascriptInterface public void ai(int id,String op,String value){
+            if(op.equals("goals")){runOnUiThread(()->configureGoals(id,value));return;}
             io.execute(()->{
                 String result="missing";
                 HttpURLConnection c=null;
                 try{
-                    String key=vault(op,value);
-                    if(key!=null&&op.equals("ask")){
-                        c=(HttpURLConnection)new URL("https://integrate.api.nvidia.com/v1/chat/completions").openConnection();
+                    boolean journal=op.equals("journal");
+                    String key=journal?value.substring(0,value.indexOf('|')):vault(op,value);
+                    if(key!=null&&(op.equals("ask")||journal)){
+                        c=(HttpURLConnection)new URL(journal?"https://sahalabai.onrender.com/v1/journal":"https://integrate.api.nvidia.com/v1/chat/completions").openConnection();
                         c.setInstanceFollowRedirects(false);
                         c.setConnectTimeout(10000);c.setReadTimeout(50000);
                         c.setRequestMethod("POST");c.setDoOutput(true);
                         c.setRequestProperty("Authorization","Bearer "+key);
                         c.setRequestProperty("Content-Type","application/json");
-                        try(OutputStream stream=c.getOutputStream()){stream.write(value.getBytes("UTF-8"));}
+                        try(OutputStream stream=c.getOutputStream()){stream.write((journal?value.substring(value.indexOf('|')+1):value).getBytes("UTF-8"));}
                         int status=c.getResponseCode();result="http-"+status;
                         if(status==200)try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                             byte[] buf=new byte[8192];int n;
@@ -120,4 +122,22 @@ public class MainActivity extends Activity {
         page.evaluateJavascript("typeof closePanel==='function' && closePanel()",s->{if(!"true".equals(s))finish();});
     }
     @Override protected void onDestroy(){io.shutdownNow();page.destroy();super.onDestroy();}
+    int permissionReply;
+    void goalReply(int id,boolean ok){
+        String value=Base64.encodeToString((ok?"ok":"denied").getBytes(),Base64.NO_WRAP);
+        page.evaluateJavascript("receive("+id+",200,'"+value+"')",null);
+    }
+    void configureGoals(int id,String value){
+        try{
+            boolean enabled=Goals.configure(this,value);
+            if(enabled&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
+                permissionReply=id;
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},71);
+            }else goalReply(id,!enabled||getSystemService(android.app.NotificationManager.class).areNotificationsEnabled());
+        }catch(Exception e){goalReply(id,false);}
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] p,int[] results){
+        super.onRequestPermissionsResult(code,p,results);
+        if(code==71)goalReply(permissionReply,results.length>0&&results[0]==0);
+    }
 }

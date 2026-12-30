@@ -9,12 +9,12 @@ with sync_playwright() as p:
  data={'matches':[dict(home=h,away=a,competition=l,time='2026-12-29T20:00:00Z',home_score='1',away_score='0',home_slug='home'+str(i),away_slug='away'+str(i),status='live',live_minute='64',url='/football/match/team'+str(i)+'/') for i,(h,a,l) in enumerate([('Ankara Yıldız','İzmir Atletik','Türkiye · 1. Lig'),('North City','West United','Premier League'),('Van Xuan Hai Dang Phu Dong U19','Ninh Binh U19','Vietnam U19 Championship')])]}
  detail={'stats':[dict(label=n,home=x,away=y) for n,x,y in [('Shots on Target',10,3),('Corners',6,3),('Dangerous Attacks',55,40),('Shots off Target',4,6),('Ball Possession',59,41)]]}
  page.add_init_script('Date.now=()=>Date.UTC(2026,11,30,10,20);window.sample='+json.dumps(data)+';window.stats='+json.dumps(detail['stats'])+''';
- window.Device={ai(id,op,value){receive(id,200,btoa(op==='ask'?JSON.stringify({choices:[{message:{content:'Test yorumu'}}]}):'ok'))},read(id,url){
+ window.Device={ai(id,op,value){receive(id,200,btoa(op==='ask'?JSON.stringify({choices:[{message:{content:JSON.stringify({comment:'Test yorumu',pick:'1',exact:'2-1',next:'1'})}}]}):'ok'))},read(id,url){
  let obj={matches:[]},m=sample.matches.find(g=>url.endsWith(g.url.split('/').slice(-2)[0]));
  if(url.includes('football/live'))obj=sample;
  if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:stats.map(x=>x.label==='Shots on Target'?{...x,home:10}:x)}};
  if(url.includes('id=past'))obj={match:{id:url.split('=').pop(),status:'finished',home_ht_score:1,away_ht_score:0}};
- if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:'upcoming',time:new Date(Date.now()+600000+i*60000).toISOString()}))};
+ if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:url.includes('status=finished')?'finished':'upcoming',time:new Date(Date.now()+600000+i*60000).toISOString()}))};
  if(url.includes('/team/'))obj={matches:Array.from({length:8},(_,i)=>({home_slug:url.split('slug=')[1].split('&')[0],away_slug:'b',home:'Team',away:'Opponent',home_score:i%3+1,away_score:1,url:'/football/match/past'+i+'/',time:new Date(Date.now()-86400000*(i+1)).toISOString(),status:'finished'}))};
  if(url.includes('openligadb'))obj=[];
  setTimeout(()=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(obj))))),20)
@@ -36,7 +36,7 @@ with sync_playwright() as p:
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
   page.screenshot(path=''+name+'detail.png')
   page.locator('#ask').tap()
-  page.wait_for_function("document.querySelector('#response').textContent==='Test yorumu'",timeout=3000)
+  page.wait_for_function("document.querySelector('#response').textContent.includes('Test yorumu')",timeout=3000)
   page.locator('#close').tap()
   page.locator('#search').fill('Ankara')
   assert page.locator('article').count()==1
@@ -51,7 +51,22 @@ with sync_playwright() as p:
   page.set_viewport_size({'width':320,'height':640})
   assert page.evaluate('document.documentElement.scrollWidth')<=320
   page.set_viewport_size({'width':414,'height':736})
+ assert page.locator('#day').input_value()=='2026-12-30'
+ page.locator('#league').select_option(label='Premier League')
+ assert page.locator('article').count()==1
+ page.locator('#next').tap()
+ page.wait_for_timeout(250)
+ assert page.locator('#day').input_value()=='2026-12-31'
+ page.locator('nav button').nth(2).tap()
+ page.wait_for_timeout(400)
+ assert page.locator('#rates').is_visible()
+ assert 'MS' in page.locator('#cards').inner_text()
+ page.screenshot(path='finished.png')
  page.locator('#ai').tap()
+ page.locator('#theme').select_option('light')
+ page.locator('#sound').select_option('radar')
+ page.locator('#alerts').check()
+ page.screenshot(path='settings.png')
  page.locator('#token').fill('test-only-dummy-token')
  page.locator('#storeKey').tap()
  assert page.locator('#token').input_value()==''

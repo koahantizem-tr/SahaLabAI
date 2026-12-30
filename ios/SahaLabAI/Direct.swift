@@ -12,6 +12,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard message.frameInfo.isMainFrame, let body = message.body as? [String:Any],
               let id = body["id"] as? Int else {return}
         if let op = body["op"] as? String {
+            if op == "goals" { Goals.configure(body["value"] as? String ?? "", id:id, page:message.webView); return }
             ai(id,op,body["value"] as? String ?? "",message.webView)
             return
         }
@@ -70,6 +71,21 @@ extension Bridge: URLSessionTaskDelegate {
             DispatchQueue.main.async {
                 page?.evaluateJavaScript("receive(\(id),\(code),'\(b64)')",completionHandler:nil)
             }
+        }
+        if op == "journal" {
+            guard let split = value.firstIndex(of:"|") else {reply(400,nil);return}
+            var post=URLRequest(url:URL(string:"https://sahalabai.onrender.com/v1/journal")!,timeoutInterval:55)
+            post.httpMethod="POST"
+            post.setValue("Bearer "+String(value[..<split]),forHTTPHeaderField:"Authorization")
+            post.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            post.httpBody=Data(value[value.index(after:split)...].utf8)
+            let client=URLSession(configuration:.ephemeral,delegate:self,delegateQueue:nil)
+            client.dataTask(with:post){data,response,_ in
+                let status=(response as? HTTPURLResponse)?.statusCode ?? 0
+                reply(status,status==200 ? data : nil)
+            }.resume()
+            client.finishTasksAndInvalidate()
+            return
         }
         guard let key = vault(op,value) else { reply(0,Data("missing".utf8));return }
         guard op == "ask" else {reply(200,Data("ok".utf8));return}
