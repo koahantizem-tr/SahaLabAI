@@ -15,7 +15,7 @@ Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
 
 ## Mobil uygulamalar
 
-Mobil sürüm 0.5, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
+Mobil sürüm 0.6, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
 
 - Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
 - iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
@@ -41,4 +41,4 @@ OpenFootball ile eşleşen maçlarda iç ve dış sahada en az beşer geçmiş m
 - [OpenFootball](https://github.com/openfootball/football.json) yedi Avrupa ligi için sezon verileri. [OpenLigaDB](https://openligadb.de/lizenz) Bundesliga fikstürü, ODbL.
 - [Football Mania / LiveScore MCP](https://livescoremcp.com/) ikinci canlı ve program sağlayıcısıdır. Kişisel değerlendirme ortamında PERSONAL_MCP=1 ile etkinleşir. Genel dağıtımda varsayılan kapalıdır.
 
-Depoya kullanıcı kayıtları, maç dökümleri veya gizli anahtarlar dahil edilmemiştir. Veritabanı sonraki aşamada sunucu tarafına eklenecektir.
+Depoya kullanıcı kayıtları, maç dökümleri veya gizli anahtarlar dahil edilmemiştir. Render DATABASE_URL ile Neon üzerinde match_archive tablosuna yazar. Mobil cihazlar yalnızca arşiv ekranında sunucudan okur. NVIDIA anahtarı AI ayarından cihazda saklanır. Yorumlar kullanıcının isteğiyle doğrudan NVIDIA üzerinden alınır.

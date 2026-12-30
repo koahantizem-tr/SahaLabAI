@@ -10,9 +10,14 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let body = message.body as? [String:Any],
-              let id = body["id"] as? Int, let address = body["url"] as? String,
+              let id = body["id"] as? Int else {return}
+        if let op = body["op"] as? String {
+            ai(id,op,body["value"] as? String ?? "",message.webView)
+            return
+        }
+        guard let address = body["url"] as? String,
               let url = URL(string:address),url.scheme=="https",
-              ["sportscore.com","api.openligadb.de","raw.githubusercontent.com"].contains(url.host ?? "") else {return}
+              ["sahalabai.onrender.com","sportscore.com","api.openligadb.de","raw.githubusercontent.com"].contains(url.host ?? "") else {return}
         var req = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:14)
         req.setValue("application/json",forHTTPHeaderField:"Accept")
         URLSession.shared.dataTask(with:req) { [weak view = message.webView] data,response,_ in
@@ -22,5 +27,62 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 view?.evaluateJavaScript("receive(\(id),\(status),'\(value)')",completionHandler:nil)
             }
         }.resume()
+    }
+}
+
+import Security
+
+private func vault(_ op:String, _ value:String) -> String? {
+    let base:[String:Any] = [
+        kSecClass as String:kSecClassGenericPassword,
+        kSecAttrService as String:"tr.sahalab.ai.nim",
+        kSecAttrAccount as String:"nvidia"
+    ]
+    var query = base
+    if op == "erase" {
+        let status = SecItemDelete(base as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound ? "ok" : nil
+    }
+    if op == "save" {
+        let data = Data(value.utf8)
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        var status = SecItemAdd(query as CFDictionary,nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(base as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        }
+        return status == errSecSuccess ? "ok" : nil
+    }
+    query[kSecReturnData as String] = true
+    var out:CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary,&out)==errSecSuccess,let data = out as? Data else {return nil}
+    return String(data:data,encoding:.utf8)
+}
+
+extension Bridge: URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse, newRequest request:URLRequest, completionHandler:@escaping (URLRequest?)->Void) {
+        completionHandler(nil)
+    }
+
+    func ai(_ id:Int,_ op:String,_ value:String,_ page:WKWebView?) {
+        let reply: (Int,Data?)->Void = { [weak page] code,data in
+            let b64 = data?.base64EncodedString() ?? ""
+            DispatchQueue.main.async {
+                page?.evaluateJavaScript("receive(\(id),\(code),'\(b64)')",completionHandler:nil)
+            }
+        }
+        guard let key = vault(op,value) else { reply(0,Data("missing".utf8));return }
+        guard op == "ask" else {reply(200,Data("ok".utf8));return}
+        var req = URLRequest(url:URL(string:"https://integrate.api.nvidia.com/v1/chat/completions")!,timeoutInterval:55)
+        req.httpMethod="POST"
+        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        req.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
+        req.httpBody=Data(value.utf8)
+        let session=URLSession(configuration:.ephemeral,delegate:self,delegateQueue:nil)
+        session.dataTask(with:req){data,response,_ in
+            let status=(response as? HTTPURLResponse)?.statusCode ?? 0
+            reply(status,status==200 ? data : Data("http-\(status)".utf8))
+        }.resume()
+        session.finishTasksAndInvalidate()
     }
 }

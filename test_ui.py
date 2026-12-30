@@ -9,7 +9,7 @@ with sync_playwright() as p:
  data={'matches':[dict(home=h,away=a,competition=l,time='2026-12-29T20:00:00Z',home_score='1',away_score='0',home_slug='home'+str(i),away_slug='away'+str(i),status='live',live_minute='64',url='/football/match/team'+str(i)+'/') for i,(h,a,l) in enumerate([('Ankara Yıldız','İzmir Atletik','Türkiye · 1. Lig'),('North City','West United','Premier League'),('Van Xuan Hai Dang Phu Dong U19','Ninh Binh U19','Vietnam U19 Championship')])]}
  detail={'stats':[dict(label=n,home=x,away=y) for n,x,y in [('Shots on Target',10,3),('Corners',6,3),('Dangerous Attacks',55,40),('Shots off Target',4,6),('Ball Possession',59,41)]]}
  page.add_init_script('Date.now=()=>Date.UTC(2026,11,30,10,20);window.sample='+json.dumps(data)+';window.stats='+json.dumps(detail['stats'])+''';
- window.Device={read(id,url){
+ window.Device={ai(id,op,value){receive(id,200,btoa(op==='ask'?JSON.stringify({choices:[{message:{content:'Test yorumu'}}]}):'ok'))},read(id,url){
  let obj={matches:[]},m=sample.matches.find(g=>url.endsWith(g.url.split('/').slice(-2)[0]));
  if(url.includes('football/live'))obj=sample;
  if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:stats.map(x=>x.label==='Shots on Target'?{...x,home:10}:x)}};
@@ -26,12 +26,17 @@ with sync_playwright() as p:
   assert ('Sıradaki gol' if i==0 else 'Skor tahmini') in page.inner_text('body')
   print(page.inner_text('body')[:340])
   page.screenshot(path=''+name+'.png',timeout=3000)
+  page.evaluate('window.scrollTo(0,350)')
+  assert page.evaluate('scrollY>0 && document.querySelector("nav").getBoundingClientRect().top<100')
+  page.evaluate('window.scrollTo(0,0)')
   page.locator('article .open').first.tap(timeout=2000)
   page.wait_for_timeout(350)
   if i: assert 'İY —' not in page.inner_text('#detail')
   assert page.is_visible('#modal')
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
   page.screenshot(path=''+name+'detail.png')
+  page.locator('#ask').tap()
+  page.wait_for_function("document.querySelector('#response').textContent==='Test yorumu'",timeout=3000)
   page.locator('#close').tap()
   page.locator('#search').fill('Ankara')
   assert page.locator('article').count()==1
@@ -46,4 +51,11 @@ with sync_playwright() as p:
   page.set_viewport_size({'width':320,'height':640})
   assert page.evaluate('document.documentElement.scrollWidth')<=320
   page.set_viewport_size({'width':414,'height':736})
+ page.locator('#ai').tap()
+ page.locator('#token').fill('test-only-dummy-token')
+ page.locator('#storeKey').tap()
+ assert page.locator('#token').input_value()==''
+ page.locator('#historyBtn').tap()
+ page.locator('#deleteKey').tap()
+ assert 'silindi' in page.locator('#keyState').inner_text()
  b.close()
