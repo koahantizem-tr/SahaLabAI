@@ -539,6 +539,12 @@ async def journal(request: Request):
         previous=hashlib.sha256(('Bearer '+legacy).encode()).hexdigest()
         device=hashlib.sha256(('owner:'+str(identity[0])).encode()).hexdigest()
         partitions=[device,previous]
+        if body.get('preOnly') and keys:
+            cur=await db.execute("""SELECT DISTINCT ON (match_key,source) snapshot
+                FROM public.radar_events WHERE device=ANY(%s) AND phase='pre'
+                AND match_key=ANY(%s) AND COALESCE(snapshot->'data'->>'late','false')!='true'
+                ORDER BY match_key,source,received DESC""",(partitions,keys))
+            return {'events':[row[0] for row in await cur.fetchall()]}
         if body.get('resume') and keys:
             cur=await db.execute("""SELECT snapshot FROM (SELECT snapshot,row_number() OVER
              (PARTITION BY match_key ORDER BY (snapshot->>'at') DESC) AS rn FROM public.radar_events

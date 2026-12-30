@@ -62,7 +62,7 @@ function predict(home,away,history,context){
  return 'İY '+(h?h.score:'—')+'  ·  MS '+f.score+'\n1/X/2  '+f.prob.map(pct).join(' / ')+'\n3+ gol '+pct(f.over)+'  ·  İki takım gol '+pct(f.both);
 }
 function clean(s){return s.toLowerCase().replace(/\b(fc|afc|cf|sl|sk|ac|sc|fk|club)\b/g,'').replace(/utd/g,'united').replace(/[ .-]/g,'')}
-function board(tab,now,raw,date){
+function board(tab,now,raw,date,defer=false){
  var day=date||tr(now+(tab-1)*86400000).slice(0,10),history=tab===2,all=[],seen={},feeds=[];
  function add(h,a,l,t,src,url,summary,live,meta){
   if(!h||!a||!isFinite(t)||(!live&&((!history&&t<=now)||tr(t).slice(0,10)!==day)))return;
@@ -102,7 +102,7 @@ function board(tab,now,raw,date){
     var t=utc(m.date+'T'+m.time,zones[c]);if(history&&t>now||(!history&&t<=now)||tr(t).slice(0,10)!==day)return;
     const context={elo:[rating(m.team1),rating(m.team2)]};
     const games=past.filter(g=>g.date<m.date);
-    add(m.team1,m.team2,({tr:'Süper Lig',en:'Premier League',it:'Serie A',fr:'Ligue 1',pt:'Primeira Liga',de:'Bundesliga',nl:'Eredivisie',es:'La Liga'})[c],t,'OpenFootball',of,history?'':predict(m.team1,m.team2,games,context),null,history?{home_score:m.score.ft[0],away_score:m.score.ft[1]}:null);
+    add(m.team1,m.team2,({tr:'Süper Lig',en:'Premier League',it:'Serie A',fr:'Ligue 1',pt:'Primeira Liga',de:'Bundesliga',nl:'Eredivisie',es:'La Liga'})[c],t,'OpenFootball',of,history||defer?'':predict(m.team1,m.team2,games,context),null,history?{home_score:m.score.ft[0],away_score:m.score.ft[1]}:null);
     const fixture=seen[t+'|'+clean(m.team1)+'|'+clean(m.team2)];
     if(fixture&&!history){
      fixture.elo=context.elo;

@@ -101,6 +101,9 @@ with sync_playwright() as p:
   page.set_viewport_size({'width':320,'height':640})
   assert page.evaluate('document.documentElement.scrollWidth')<=320
   page.set_viewport_size({'width':414,'height':736})
+ assert page.evaluate("rows.every(r=>historyOf(r).some(e=>e.phase==='pre'&&e.source==='engine'))")
+ page.evaluate("async()=>{await flush();events=events.filter(e=>e.phase!=='pre');await refresh()}")
+ page.wait_for_function("rows.length===3&&rows.every(r=>r.fromArchive&&r.summary)",timeout=4000)
  assert page.locator('#day').input_value()=='2026-12-30'
  page.locator('#league').select_option(label='Premier League')
  assert page.locator('article').count()==1
@@ -113,6 +116,7 @@ with sync_playwright() as p:
  page.locator('nav button').nth(2).tap()
  page.wait_for_timeout(400)
  assert page.locator('#rates').is_visible()
+ assert page.evaluate("rows.some(r=>r.grades?.some(g=>g.phase==='pre'&&g.metric==='exact'))")
  assert 'MS' in page.locator('#cards').inner_text()
  page.screenshot(path='finished.png')
  page.locator('article .open').first.tap()
@@ -144,4 +148,6 @@ with sync_playwright() as p:
  page.evaluate("async()=>{testPlan='invalid';await verify();settings()}")
  assert page.evaluate("allowed && !ownerAccess() && document.getElementById('gate').hidden")
  assert not page.locator('#historyBtn').count() and page.locator('#adminLogin').count()
+ page.evaluate("async()=>{memo.clear();const orig=Device.read;Device.read=(id,url)=>receive(id,503,'');await refresh();Device.read=orig}")
+ assert page.evaluate("rows.length===3&&rows.every(r=>r.stale&&!r.level)&&warning.includes('Son kayıt')")
  b.close()
