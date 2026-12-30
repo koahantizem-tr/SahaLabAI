@@ -1,6 +1,6 @@
 // Pure offline calculations. All request URLs are derived here, never from the feed.
 var ss='https://sportscore.com/api/v1/', of='https://github.com/openfootball/football.json';
-var zones={en:0,pt:0,de:1,nl:1,es:1,it:1,fr:1};
+var zones={en:0,pt:0,de:1,nl:1,es:1,it:1,fr:1,tr:3};
 function pad(n){return ('0'+n).slice(-2)}
 function tr(t){
  var d=new Date(t+10800000);
@@ -25,10 +25,11 @@ function utc(s,zone){
   return z?t-(z[1]==='+'?1:-1)*(60*Number(z[2])+Number(z[3]))*60000:t;
  }
  function sunday(month){var last=Date.UTC(y,month,0,1);return last-new Date(last).getUTCDay()*86400000}
+ if(zone===3)return t-10800000;
  t-=zone*3600000;
  return t-(t>=sunday(3)&&t<sunday(10)?3600000:0);
 }
-function predict(home,away,history){
+function predict(home,away,history,context){
  function model(phase){
   var games=history.filter(function(g){
    var p=g.score&&g.score[phase];
@@ -41,7 +42,7 @@ function predict(home,away,history){
    function sum(r){return r.reduce(function(v,g){return v+g.score[phase][k]},0)}
    var avg=sum(games)/games.length;
    function sm(r){return (sum(r)+8*avg)/(r.length+8)}
-   var rate=avg?sm(a)*sm(b)/avg:0,p=[Math.exp(-rate)];
+   var rate=avg?sm(a)*sm(b)/avg*Math.exp((k?-1:1)*strength(context)):0,p=[Math.exp(-rate)];
    for(var i=1;i<=30;i++)p.push(p[i-1]*rate/i);
    return p;
   }
@@ -79,7 +80,7 @@ function board(tab,now,raw,date){
    if(/^[a-z0-9]{5,40}$/i.test(id))row.detail=id+'|'+score;
   }
   if(history)row.final=meta&&meta.home_score!=null&&meta.away_score!=null?meta.home_score+' – '+meta.away_score:'—';
-  if(meta){row.slugs=[meta.home_slug,meta.away_slug];row.country=meta.country;row.logos=[meta.home_logo,meta.away_logo]}
+  if(meta){row.competitionSlug=meta.competition_slug;row.slugs=[meta.home_slug,meta.away_slug];row.country=meta.country;row.logos=[meta.home_logo,meta.away_logo]}
   seen[key]=row;all.push(row);
  }
  var data=raw.map(function(s,i){
@@ -95,10 +96,18 @@ function board(tab,now,raw,date){
  if(tab){
   Object.keys(zones).forEach(function(c,k){
    var current=data[3+2*k],past=data[4+2*k].concat(current).filter(function(m){return m.date<tr(now).slice(0,10)&&m.score}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
+   const rating=leagueElo(past);
    current.forEach(function(m){
     if(!m.time||!!(m.score&&m.score.ft)!==history)return;
     var t=utc(m.date+'T'+m.time,zones[c]);if(history&&t>now||(!history&&t<=now)||tr(t).slice(0,10)!==day)return;
-    add(m.team1,m.team2,({en:'Premier League',it:'Serie A',fr:'Ligue 1',pt:'Primeira Liga',de:'Bundesliga',nl:'Eredivisie',es:'La Liga'})[c],t,'OpenFootball',of,history?'':predict(m.team1,m.team2,past.filter(function(g){return g.date<m.date})),null,history?{home_score:m.score.ft[0],away_score:m.score.ft[1]}:null);
+    const context={elo:[rating(m.team1),rating(m.team2)]};
+    const games=past.filter(g=>g.date<m.date);
+    add(m.team1,m.team2,({tr:'Süper Lig',en:'Premier League',it:'Serie A',fr:'Ligue 1',pt:'Primeira Liga',de:'Bundesliga',nl:'Eredivisie',es:'La Liga'})[c],t,'OpenFootball',of,history?'':predict(m.team1,m.team2,games,context),null,history?{home_score:m.score.ft[0],away_score:m.score.ft[1]}:null);
+    const fixture=seen[t+'|'+clean(m.team1)+'|'+clean(m.team2)];
+    if(fixture&&!history){
+     fixture.elo=context.elo;
+     fixture.recalculate=()=>predict(m.team1,m.team2,games,fixture);
+    }
    });
   });
   data[2].forEach(function(m){if(!history&&!m.matchIsFinished&&m.team1&&m.team2)add(m.team1.teamName,m.team2.teamName,m.leagueName,utc(m.matchDateTimeUTC),'OpenLigaDB','https://www.openligadb.de/')});
@@ -122,4 +131,41 @@ function run(input){
  var a=JSON.parse(input);
  if(a.key)return JSON.stringify({summary:report(a.key,a.raw)});
  return JSON.stringify(a.raw?board(a.tab,a.now,a.raw):plan(a.tab,a.now));
+}
+
+// Local league Elo, chronological finished fixtures only. Not an external rating.
+function leagueElo(games){
+ const map=new Map();
+ for(const g of games){
+  const ft=g.score?.ft;
+  if(!g.team1||!g.team2||!Array.isArray(ft)||ft.length!==2||!ft.every(Number.isInteger))continue;
+  const [a,b]=[g.team1,g.team2].map(name=>map.get(name)||{elo:1500,n:0});
+  const step=20*((Math.sign(ft[0]-ft[1])+1)/2-1/(1+10**((b.elo-a.elo-55)/400)));
+  map.set(g.team1,{elo:a.elo+step,n:a.n+1});map.set(g.team2,{elo:b.elo-step,n:b.n+1});
+ }
+ return name=>{const team=map.get(name);return team?.n>=5?Math.round(team.elo):null};
+}
+function tablePair(payload,r){
+ if(!r.competitionSlug||payload.competition_slug!==r.competitionSlug||!r.slugs?.every(Boolean))return null;
+ const pairs=[];
+ for(const t of payload.tables||[]){
+  if(!Array.isArray(t.rows))continue;
+  const pair=r.slugs.map(slug=>t.rows.find(v=>v.team_slug===slug));
+  const keys=['pos','p','w','d','l','gf','ga','pts'];
+  if(pair.every(x=>x&&keys.every(k=>Number.isInteger(x[k]))&&x.pos>0&&x.p>0&&x.p===x.w+x.d+x.l&&x.gf>=0&&x.ga>=0)){
+   pairs.push(pair.map(x=>Object.fromEntries(keys.map(k=>[k,x[k]]))));
+  }
+ }
+ return pairs.length===1?pairs[0]:null;
+}
+function strength(context){
+ if(!context)return 0;
+ const {table,elo}=context;
+ let shift=0;
+ if(table){
+  const value=t=>(t.pts+0.5*(t.w-t.l)+0.5*(t.gf-t.ga))/(t.p+5);
+  shift=(value(table[0])-value(table[1]))*0.075+Math.max(-10,Math.min(10,table[1].pos-table[0].pos))*0.003;
+ }
+ if(elo?.every(Number.isFinite))shift+=(elo[0]-elo[1])/2200;
+ return Math.max(-0.22,Math.min(0.22,shift));
 }

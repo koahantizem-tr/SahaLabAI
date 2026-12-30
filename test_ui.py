@@ -6,7 +6,7 @@ with sync_playwright() as p:
  page.on('pageerror',lambda e:print('ERROR',e))
  page.on('console',lambda m:print(m.text[:150]) if m.type=='error' else None)
  page.route('https://**/*',lambda r:r.abort())
- data={'matches':[dict(home=h,away=a,competition=l,time=f'2026-12-30T10:{30+i}:00Z',home_score='1',away_score='0',home_slug='home'+str(i),away_slug='away'+str(i),status='live',live_minute='64',url='/football/match/team'+str(i)+'/') for i,(h,a,l) in enumerate([('Ankara Yıldız','İzmir Atletik','Türkiye · 1. Lig'),('North City','West United','Premier League'),('Van Xuan Hai Dang Phu Dong U19','Ninh Binh U19','Vietnam U19 Championship')])]}
+ data={'matches':[dict(home=h,away=a,competition=l,competition_slug='league'+str(i),time=f'2026-12-30T10:{30+i}:00Z',home_score='1',away_score='0',home_slug='home'+str(i),away_slug='away'+str(i),status='live',live_minute='64',url='/football/match/team'+str(i)+'/') for i,(h,a,l) in enumerate([('Ankara Yıldız','İzmir Atletik','Türkiye · 1. Lig'),('North City','West United','Premier League'),('Van Xuan Hai Dang Phu Dong U19','Ninh Binh U19','Vietnam U19 Championship')])]}
  detail={'stats':[dict(label=n,home=x,away=y) for n,x,y in [('Shots on Target',10,3),('Corners',6,3),('Dangerous Attacks',55,40),('Shots off Target',4,6),('Ball Possession',59,41)]]}
  page.add_init_script('Date.now=()=>Date.UTC(2026,11,30,10,20);window.sample='+json.dumps(data)+';window.stats='+json.dumps(detail['stats'])+''';
  window.logDB=new Map();
@@ -22,6 +22,10 @@ with sync_playwright() as p:
  if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:m===sample.matches[0]?stats:m===sample.matches[1]?stats.map(x=>({...x,home:5,away:5})):[]}};
  if(url.includes('id=past'))obj={match:{id:url.split('=').pop(),status:'finished',home_ht_score:1,away_ht_score:0}};
  if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:url.includes('status=finished')?'finished':'upcoming',time:x.time}))};
+ if(url.includes('standings/')){
+  const i=url.slice(-1);
+  obj={competition_slug:'league'+i,tables:[{rows:['home','away'].map((s,k)=>({team_slug:s+i,pos:k+1,p:10,w:6-k,d:2,l:2+k,pts:20-k*3,gf:20-k,ga:10+k}))}]}
+ }
  if(url.includes('/team/'))obj={matches:Array.from({length:8},(_,i)=>({home_slug:url.split('slug=')[1].split('&')[0],away_slug:'b',home:'Team',away:'Opponent',home_score:i%3+1,away_score:1,url:'/football/match/past'+i+'/',time:new Date(Date.now()-86400000*(i+1)).toISOString(),status:'finished'}))};
  if(url.includes('openligadb'))obj=[];
  setTimeout(()=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(obj))))),20)
@@ -35,6 +39,12 @@ with sync_playwright() as p:
    assert page.evaluate("rows.map(severity)")==['hot','mid','none']
    assert page.evaluate("assess({score:'0-0',next:'2'},'1-1').next===undefined")
    assert page.evaluate("assess({score:'0-0',next:'2'},'1-1',[{home_score:0,away_score:1}]).next===true")
+   assert page.evaluate("rows[0].next===null")
+   page.evaluate("async()=>{Date.now=()=>Date.UTC(2026,11,30,10,21,1);stats[0].away+=2; stats[1].away++;sample.matches[0].live_minute='65';await refresh()}")
+   page.wait_for_timeout(600)
+   assert page.evaluate("rows[0].next===1 && rows[0].trend.projected==='1-1'")
+  else:
+   assert 'Sıra' in page.inner_text('body')
   print(page.inner_text('body')[:340])
   page.screenshot(path=''+name+'.png',timeout=3000)
   page.evaluate('window.scrollTo(0,350)')
