@@ -22,6 +22,10 @@ with sync_playwright() as p:
  if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:m===sample.matches[0]?stats:m===sample.matches[1]?stats.map(x=>({...x,home:5,away:5})):[]}};
  if(url.includes('id=past'))obj={match:{id:url.split('=').pop(),status:'finished',home_ht_score:1,away_ht_score:0}};
  if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:url.includes('status=finished')?'finished':'upcoming',time:x.time}))};
+ if(url.includes('/v1/market/')){
+  const sampleStats={n:30,paired:25,over:24,both:19,ht:[['0-0',12]],ft:[['2-1',6]],joint:[['0-0 → 2-1',4]]};
+  obj={matches:[{home:'Ankara Yıldız',away:'İzmir Atletik',early:[1.9,3.2,4.2],sample:sampleStats}]}
+ }
  if(url.includes('standings/')){
   const i=url.slice(-1);
   obj={competition_slug:'league'+i,tables:[{rows:['home','away'].map((s,k)=>({team_slug:s+i,pos:k+1,p:10,w:6-k,d:2,l:2+k,pts:20-k*3,gf:20-k,ga:10+k}))}]}
@@ -57,6 +61,7 @@ with sync_playwright() as p:
   page.wait_for_timeout(350)
   if i: assert 'İY —' not in page.inner_text('#detail')
   assert page.is_visible('#modal')
+  assert '0-0 → 2-1' in page.inner_text('#detail') and '24/30 · %80' in page.inner_text('#detail')
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
   page.screenshot(path=''+name+'detail.png')
   page.locator('#ask').tap()

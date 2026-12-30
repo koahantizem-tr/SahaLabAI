@@ -41,3 +41,4 @@ async function inspectSchema(path) {
 }
 inspectSchema('standings/?sport=football&slug=english-premier-league').catch(e=>console.log(e.name));
 inspectSchema('football/live/').catch(e=>console.log(e.name));
+inspectSchema('fixtures/?sport=football&status=upcoming&limit=2').catch(e=>console.log(e.name));

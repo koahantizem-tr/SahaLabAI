@@ -59,3 +59,7 @@ Uygulama açıkken Canlı ekranında yaklaşık 61 saniye arayla alınan ölçü
 Motor skor farkının işareti, devre ve kritik süreye göre gruplandırılmış son 500 kayıtlı maçtan yararlanır. Aynı grupta 12 sonuçtan sonra yumuşatılmış isabet oranı gol yönü eşiğini sınırlı ölçüde ayarlar. Bu cihazdaki NVIDIA geçmişi de bağlam olarak gönderilir. Model ağırlıkları değişmez. Eşikler deneyseldir.
 
 SportScore tablosunda yalnızca aynı müsabakanın aynı grubunda iki takım da doğrulanırsa sezon istatistikleri kullanılır. SahaLab Elo, OpenFootball liginde önceki ve mevcut sezondan maç öncesinde bitmiş sonuçlarla hesaplanır. Başlangıç 1500, güncelleme katsayısı 20, ev avantajı 55, en az beş maç gerekir. Tablo ve Elo etkisinin toplamı log gol oranında ±0,22 ile sınırlıdır.
+
+## Oran geçmişi
+
+Render, Football-Data.co.uk kaynağındaki sekiz birinci lig için üç sezonun ilk piyasa ortalamasını ve mevcut kapanış ortalamasını Neon üzerinde saklar. İlk değer kesin açılış anı değildir. Mobil uygulama /v1/market/YYYY-MM-DD ile İngiltere tarihine göre özet alır. Tarih, takım çifti ve ev/deplasman sırası eşleşmelidir. Aynı ligde son 1095 gün içinde, maç gününden önce biten karşılaşmalarda üç 1/X/2 değerinin her biri için ±0,50 uygulanır. İY → MS yüzdeleri yalnızca iki skoru da bilinen maçlardan hesaplanır. Kapanış karşılaştırması yalnızca biten maçta yapılır. Dağılım bilgi amaçlıdır. Veri sağlayıcısının ticari yeniden kullanım koşulları dağıtımdan önce ayrıca doğrulanmalıdır.
