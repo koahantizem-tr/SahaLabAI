@@ -12,6 +12,17 @@ jobs:
           python-version: '3.12'
       - run: pip install -r backend/requirements.txt
       - run: cd backend && python -m unittest -v
+  mobile-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node test-mobile.js
+      - run: pip install playwright && python test_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UI-checks
+          path: "*.png"
   android:
     runs-on: ubuntu-latest
     steps:

@@ -15,7 +15,7 @@ Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
 
 ## Mobil uygulamalar
 
-Mobil sürüm 0.4 internet üzerinden kaynaklara doğrudan bağlanır. Render adresi gerekmez. Her pakete mobile/engine.js gömülür. iOS JavaScriptCore, Android Rhino ile cihazda hesaplar. Canlı liste 60 saniye, program 5 dakika arayla yenilenir. Test için depo kökünde node test-mobile.js çalıştırın.
+Mobil sürüm 0.5, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
 
 - Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
 - iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
@@ -33,7 +33,7 @@ Liste yanıtında matches, feeds, date, at ve partial bulunur. İstatistik çift
 
 ## Model ve sınırlar
 
-OpenFootball ile eşleşen maçlarda iç ve dış sahada en az beşer geçmiş maç varsa son on sonuca kadar kullanılır. Lig ortalaması ile dengelenmiş bağımsız Poisson dağılımları 1/X/2 olasılıklarını ve en olası skoru verir. İY için aynı eşik ayrıca uygulanır. Ev, beraberlik, deplasman sırası sabittir. Veri yetersizse tahmin boş kalır. Canlı istatistiklerin tahmin modeli, xG, bildirimler ve kalıcı arşiv bu sürümde yoktur.
+OpenFootball ile eşleşen maçlarda iç ve dış sahada en az beşer geçmiş maç varsa son on sonuca kadar kullanılır. Lig ortalaması ile dengelenmiş bağımsız Poisson dağılımları 1/X/2 olasılıklarını ve en olası skoru verir. İY için aynı eşik ayrıca uygulanır. Ev, beraberlik, deplasman sırası sabittir. Veri yetersizse tahmin boş kalır. Mobilde OpenFootball tahmini yoksa SportScore takım geçmişinden en son on bitmiş maç incelenir. En az beşer sonuç gerekir. Canlı baskı endeksi kümülatiftir. Ağırlıklar isabetli şut 4, tehlikeli atak 3, isabetsiz şut ve korner 1,5. İki tarafın sayısına birer eklenerek aşırı değerler yumuşatılır. Sıradaki gol göstergesi doğruluğu ölçülmemiş sezgisel bir sinyaldir.
 
 ## Sağlayıcılar
 

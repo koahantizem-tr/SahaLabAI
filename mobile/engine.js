@@ -63,7 +63,7 @@ function predict(home,away,history){
 function clean(s){return s.toLowerCase().replace(/\b(fc|afc|cf|sl|sk|ac|sc|fk|club)\b/g,'').replace(/utd/g,'united').replace(/[ .-]/g,'')}
 function board(tab,now,raw){
  var day=tr(now+(tab-1)*86400000).slice(0,10),all=[],seen={},feeds=[];
- function add(h,a,l,t,src,url,summary,live){
+ function add(h,a,l,t,src,url,summary,live,meta){
   if(!h||!a||!isFinite(t)||(!live&&(t<=now||tr(t).slice(0,10)!==day)))return;
   var key=t+'|'+clean(h)+'|'+clean(a),old=seen[key];
   if(old){
@@ -78,6 +78,7 @@ function board(tab,now,raw){
    var id=url.replace(/\/+$/,'').split('/').pop();
    if(/^[a-z0-9]{5,40}$/i.test(id))row.detail=id+'|'+score;
   }
+  if(meta){row.slugs=[meta.home_slug,meta.away_slug];row.country=meta.country;row.logos=[meta.home_logo,meta.away_logo]}
   seen[key]=row;all.push(row);
  }
  var data=raw.map(function(s,i){
@@ -88,7 +89,7 @@ function board(tab,now,raw){
  });
  data.slice(0,2).forEach(function(rows){rows.forEach(function(m){
   if(m.status!==(tab?'upcoming':'live'))return;
-  add(m.home,m.away,m.competition,utc(m.time),'SportScore','https://sportscore.com/'+String(m.url||'').replace(/^\/+/,''),'',tab?null:m);
+  add(m.home,m.away,m.competition,utc(m.time),'SportScore','https://sportscore.com/'+String(m.url||'').replace(/^\/+/,''),'',tab?null:m,m);
  })});
  if(tab){
   Object.keys(zones).forEach(function(c,k){

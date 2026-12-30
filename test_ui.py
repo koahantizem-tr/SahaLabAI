@@ -1,0 +1,41 @@
+from playwright.sync_api import sync_playwright
+import json,pathlib
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+ page=b.new_page(viewport={'width':414,'height':736},is_mobile=True,has_touch=True)
+ page.on('pageerror',lambda e:print('ERROR',e))
+ page.on('console',lambda m:print(m.text[:150]) if m.type=='error' else None)
+ page.route('https://**/*',lambda r:r.abort())
+ data={'matches':[dict(home=h,away=a,competition=l,time='2026-12-29T20:00:00Z',home_score='1',away_score='0',home_slug='home'+str(i),away_slug='away'+str(i),status='live',live_minute='64',url='/football/match/team'+str(i)+'/') for i,(h,a,l) in enumerate([('Ankara Yıldız','İzmir Atletik','Türkiye · 1. Lig'),('North City','West United','Premier League'),('Van Xuan Hai Dang Phu Dong U19','Ninh Binh U19','Vietnam U19 Championship')])]}
+ detail={'stats':[dict(label=n,home=x,away=y) for n,x,y in [('Shots on Target',10,3),('Corners',6,3),('Dangerous Attacks',55,40),('Shots off Target',4,6),('Ball Possession',59,41)]]}
+ page.add_init_script('Date.now=()=>Date.UTC(2026,11,30,10,20);window.sample='+json.dumps(data)+';window.stats='+json.dumps(detail['stats'])+''';
+ window.Device={read(id,url){
+ let obj={matches:[]},m=sample.matches.find(g=>url.endsWith(g.url.split('/').slice(-2)[0]));
+ if(url.includes('football/live'))obj=sample;
+ if(url.includes('/match/'))obj={match:{...m,id:url.split('=').pop(),stats:stats.map(x=>x.label==='Shots on Target'?{...x,home:10}:x)}};
+ if(url.includes('fixtures'))obj={matches:sample.matches.map((x,i)=>({...x,status:'upcoming',time:new Date(Date.now()+600000+i*60000).toISOString()}))};
+ if(url.includes('/team/'))obj={matches:Array.from({length:8},(_,i)=>({home_slug:url.split('slug=')[1].split('&')[0],away_slug:'b',home:'Team',away:'Opponent',home_score:i%3+1,away_score:1,home_ht_score:1,away_ht_score:0,time:new Date(Date.now()-86400000*(i+1)).toISOString(),status:'finished'}))};
+ if(url.includes('openligadb'))obj=[];
+ setTimeout(()=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(obj))))),20)
+ }}''')
+ page.goto(pathlib.Path('mobile/radar.html').resolve().as_uri())
+ for i,name in enumerate(['live','pre']):
+  if i:page.locator('nav button').nth(i).tap()
+  page.wait_for_timeout(650)
+  assert ('Sıradaki gol' if i==0 else 'Skor tahmini') in page.inner_text('body')
+  print(page.inner_text('body')[:340])
+  page.screenshot(path=''+name+'.png',timeout=3000)
+  page.locator('article .open').first.tap(timeout=2000)
+  page.wait_for_timeout(150)
+  assert page.is_visible('#modal')
+  assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')
+  page.screenshot(path=''+name+'detail.png')
+  page.locator('#close').tap()
+  page.locator('.star').first.tap()
+  page.locator('#fav').tap()
+  assert page.locator('article').count()==1
+  page.locator('#fav').tap()
+  page.set_viewport_size({'width':320,'height':640})
+  assert page.evaluate('document.documentElement.scrollWidth')<=320
+  page.set_viewport_size({'width':414,'height':736})
+ b.close()
