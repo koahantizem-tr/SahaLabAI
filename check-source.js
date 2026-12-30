@@ -42,3 +42,24 @@ async function inspectSchema(path) {
 inspectSchema('standings/?sport=football&slug=english-premier-league').catch(e=>console.log(e.name));
 inspectSchema('football/live/').catch(e=>console.log(e.name));
 inspectSchema('fixtures/?sport=football&status=upcoming&limit=2').catch(e=>console.log(e.name));
+
+// Read-only smoke check of the deployed aggregate and the exact mobile pairing logic.
+(async()=>{
+ const day='2026-12-30',endpoint='https://sahalabai.onrender.com/v1/market/'+day;
+ const res=await fetch(endpoint,{signal:AbortSignal.timeout(60000)});
+ if(!res.ok)throw Error('status '+res.status);
+ const raw=await res.text();
+ const scope={Intl,Date,JSON,Map,Set,rev:1,clean,esc:String,fetchRaw:async url=>url===endpoint?raw:'',repaint(){},recordMatch(){}};
+ vm.runInNewContext(source.slice(source.indexOf('function marketName'),source.indexOf('function trendBox')),scope);
+ const r={home:'Newcastle United',away:'Nottingham Forest',time:Date.parse(day+'T19:30Z')};
+ await scope.markets([r],1);
+ if(!r.market)throw Error('Missing pair '+JSON.parse(raw).matches.length);
+ const html=scope.marketInfo(r,true);
+ console.log('Odds audit',JSON.stringify(r.market),html.includes('İY → MS'),scope.marketInfo(r).includes('0-0 → 0-0'));
+ const fixtures=await fetch(plan(1,Date.now(),day)[1],{signal:AbortSignal.timeout(12000)});
+ if(fixtures.ok){
+  const data=await fixtures.json();
+  const fixture=data.matches.find(m=>scope.marketName(m.home)==='newcastle'&&scope.marketName(m.away)==='nottmforest');
+  console.log('Odds fixture match',!!fixture,fixture?.time);
+ }
+})().catch(e=>console.log('Odds audit error',e.message.slice(0,70)));
