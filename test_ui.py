@@ -11,8 +11,15 @@ with sync_playwright() as p:
  page.add_init_script('Date.now=()=>Date.UTC(2026,11,30,10,20);window.sample='+json.dumps(data)+';window.stats='+json.dumps(detail['stats'])+''';
  window.logDB=new Map();
  window.Device={ai(id,op,value){
- if(op==='journal'){
- const body=JSON.parse(value.slice(65));
+ if(op==='license'){
+ const body=JSON.parse(value);
+ const send=x=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(x)))));
+ if(body.access)return send({plan:window.testPlan||'owner',expires:null,server:new Date().toISOString()});
+ if(body.market){
+  const sampleStats={n:30,paired:25,over:24,both:19,ht:[['0-0',12]],ft:[['2-1',6]],joint:[['0-0 → 2-1',4]]};
+  return send({matches:[{home:'Ankara Yıldız',away:'İzmir Atletik',early:[1.9,3.2,4.2],sample:sampleStats}]});
+ }
+ if(body.archive)return send({matches:[]});
  for(const e of body.events||[])logDB.set(e.id,e);
  const result=body.keys?{events:[...logDB.values()].filter(e=>body.keys.includes(e.key))}:{saved:body.events.length};
  return receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(result)))))}
@@ -109,4 +116,16 @@ with sync_playwright() as p:
  page.locator('#historyBtn').tap()
  page.locator('#deleteKey').tap()
  assert 'silindi' in page.locator('#keyState').inner_text()
+ page.locator('#close').tap()
+ page.evaluate("async()=>{await flush();localStorage.setItem('remoteMock',JSON.stringify([...logDB]))}")
+ page.add_init_script("window.addEventListener('DOMContentLoaded',()=>{});")
+ page.evaluate("localStorage.removeItem('events7');localStorage.removeItem('outbox7')")
+ page.reload()
+ page.wait_for_timeout(500)
+ page.evaluate("async()=>{logDB=new Map(JSON.parse(localStorage.getItem('remoteMock')));events=[];outbox=[];Date.now=()=>Date.UTC(2026,11,30,10,31);stats[0].away=7;sample.matches[0].live_minute='75';memo.clear();needsRestore=true;await refresh()}")
+ page.wait_for_timeout(800)
+ assert page.evaluate("rows[0].trend.resume.seconds>150 && rows[0].next===null && rows[0].trend.resume.change['Shots on Target'][1]===2")
+ assert page.evaluate("liveHistory(rows[0]).includes('Son kayıttan beri')")
+ page.evaluate("async()=>{testPlan='week';await verify();settings()}")
+ assert not page.locator('#historyBtn').count() and not page.locator('#issuePass').count()
  b.close()

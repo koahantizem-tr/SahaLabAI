@@ -96,7 +96,7 @@ function configure(){
 function setTheme(){document.body.classList.toggle('light',config.theme==='light'||(config.theme==='auto'&&matchMedia('(prefers-color-scheme: light)').matches))}
 setTheme();
 setInterval(async()=>{
- if(document.hidden||!tab||!config.enabled||!Object.keys(watched).length)return;
+ if(!allowed||document.hidden||!tab||!config.enabled||!Object.keys(watched).length)return;
  try{
   const raw=await fetchRaw(ss+'football/live/');
   syncWatch(board(0,Date.now(),[raw]).matches.map(r=>({...r,key:r.time+'|'+r.home+'|'+r.away})));
@@ -111,15 +111,80 @@ let events=stored('events7',[]),outbox=stored('outbox7',[]),flushing=false,aiRea
 try{localStorage.setItem('device7',JSON.stringify(device))}catch(e){}
 function persist(){
  if(events.length>1700)events=events.slice(-1700);
- try{localStorage.setItem('events7',JSON.stringify(events));localStorage.setItem('outbox7',JSON.stringify(outbox))}
+ try{
+  localStorage.setItem('outbox7',JSON.stringify(outbox));
+  let recent=events;
+  while(true){
+   try{localStorage.setItem('events7',JSON.stringify(recent));break}
+   catch(err){if(recent.length<60)throw err;recent=recent.slice(-Math.floor(recent.length*0.7))}
+  }
+ }
  catch(e){linkState='Cihaz belleği dolu'}
 }
-function sendJournal(body){return nativeAI('journal',device+'|'+JSON.stringify(body)).then(JSON.parse)}
+let needsRestore=true;
+function mergeRecords(list){
+ const seen=new Set(events.map(x=>x.id));
+ for(const e of list)if(e?.id&&!seen.has(e.id)){events.push(e);seen.add(e.id)}
+ events.sort((a,b)=>a.at-b.at);
+}
+mergeRecords(outbox);
+async function recoverLive(list){
+ const keys=list.map(matchKey);
+ try{
+  const reply=await sendJournal({keys,resume:true});
+  mergeRecords(reply.events.filter(e=>keys.includes(e.key)&&e.phase==='live'&&e.source==='engine'));
+  persist();linkState='Neon ✓';
+ }catch(e){needsRestore=true;linkState='Cihaz kaydı kullanılıyor'}
+}
+function restoreRows(list){
+ if(!needsRestore||!ownerAccess())return;
+ needsRestore=false;
+ for(let i=0;i<list.length;i+=24){
+  const group=list.slice(i,i+24),task=recoverLive(group);
+  for(const r of group)r.recovery=task;
+ }
+}
+function resumeChange(r,prev,now){
+ if(!prev?.data?.stats||!r.stats||now<=prev.at)return;
+ const change={};
+ for(const [k,v] of Object.entries(r.stats)){
+  const old=prev.data.stats[k];if(!old)continue;
+  change[k]=v.map((n,i)=>Math.round((n-old[i])*100)/100);
+ }
+ if(!Object.keys(change).length)return;
+ return {from:prev.at,score:prev.score,minute:prev.minute,seconds:Math.round((now-prev.at)/1000),change};
+}
+function liveHistory(r){
+ const list=historyOf(r).filter(x=>x.phase==='live'&&x.source==='engine').reverse().slice(0,14);
+ if(!list.length)return '';
+ return '<h3>Ölçüm geçmişi</h3>'+list.map(e=>{
+  const d=e.data||{},gap=d.resume;
+  const values=Object.entries(gap?.change||d.delta||{}).filter(([k,p])=>names[k]&&p.some(x=>x!==0));
+  return '<div class="event"><small>'+esc(tr(e.at).slice(-5)+' · '+e.minute+' · '+e.score)+'</small><div>'+esc(e.text)+'</div>'+
+   (gap?'<b>Son kayıttan beri · '+gap.seconds+' sn · '+esc(gap.score)+' → '+esc(e.score)+'</b><br>':'')+
+   '<small>'+esc(values.map(([k,p])=>names[k]+' '+p.map(x=>(x>0?'+':'')+x).join(' / ')).join(' · ')||(gap||d.interval?'Değişim yok':''))+'</small></div>';
+ }).join('');
+}
+function pauseRadar(){
+ needsRestore=true;persist();flush();clearTimeout(timer);
+}
+function resumeRadar(){
+ if(document.hidden||checking)return;
+ for(const url of memo.keys())if(url.startsWith(ss+'football/live/')||url.startsWith(ss+'match/?'))memo.delete(url);
+ $('gate').hidden=false; $('gateNotice').textContent='Lisans kontrol ediliyor…';
+ verify();
+}
+
+function ownerAccess(){return allowed&&pass?.plan==='owner'}
+function sendJournal(body){
+ if(!ownerAccess())return Promise.reject(Error('Yönetici gerekli'));
+ return nativeAI('license',JSON.stringify({...body,legacy:device})).then(JSON.parse);
+}
 async function flush(){
- if(flushing||!outbox.length)return;
+ if(!ownerAccess()||flushing||!outbox.length)return;
  flushing=true;
  try{
-  const batch=outbox.slice(0,20);
+  const batch=outbox.slice(0,12);
   const res=await sendJournal({events:batch});
   if(res.saved===batch.length){outbox.splice(0,batch.length);persist();linkState='Neon ✓'}
  }catch(e){linkState='Neon bağlantısı bekleniyor'}
@@ -254,7 +319,7 @@ function append(r,source,obj){
  const e={key:matchKey(r),phase:r.final?'final':r.live?'live':'pre',source,at:Date.now(),score:r.final||liveScore(r),minute:r.live?r.label.split(' · ')[0]:null,...obj};
  const last=historyOf(r).reverse().find(x=>x.phase===e.phase&&x.source===source);
  if(source!=='nvidia'&&last&&last.minute===e.minute&&last.score===e.score&&last.text===e.text&&JSON.stringify(last.data)===JSON.stringify(e.data)&&JSON.stringify(last.grade)===JSON.stringify(e.grade))return last;
- e.id=hex(16);events.push(e);outbox.push(e);persist();syncLabel();return e;
+ e.id=hex(16);events.push(e);if(ownerAccess())outbox.push(e);persist();syncLabel();return e;
 }
 function snapshot(r){
  return {version:9,home:r.home,away:r.away,league:r.league,kick:r.time,score:liveScore(r),table:r.table,market:r.market,elo:r.elo,...r.trend,stats:r.stats,pressure:r.pressure,heat:r.heat,model:r.summary,form:r.form?.map(a=>a.map(g=>g.ft))};
@@ -267,6 +332,7 @@ function recordMatch(r){
   r.engine=(r.pressure==null?'Yetersiz veri':severityLabel(r)+' · '+(r.side==null?'Dengeli':r.side?r.away:r.home))+' · '+(next?'Sıradaki gol '+(next==='1'?r.home:r.away):'Net sinyal yok');
   if(r.trend)r.engine+=' · '+r.trend.reason+(r.trend.projected?' · '+(r.trend.half==='HT'?'İY ':'MS ')+r.trend.projected:'');
   append(r,'engine',{next,text:r.engine,data:snapshot(r)});
+  if(opened===r)showDetail(r);
  }else if(r.summary){
   const probs=(r.summary.split('\n')[1].match(/%\d+/g)||[]).map(n=>Number(n.slice(1)));
   const high=Math.max(...probs);
@@ -355,7 +421,7 @@ function timeline(r){
 }
 async function reconcile(list,version){
  const keys=list.map(matchKey);
- for(let i=0;i<keys.length;i+=80){
+ for(let i=0;ownerAccess()&&i<keys.length;i+=80){
   if(version!==rev)return;
   try{
    const res=await sendJournal({keys:keys.slice(i,i+80)});
@@ -386,7 +452,7 @@ async function reconcile(list,version){
 // Recheck one pending fixture day per pass, including overnight results.
 let sweepIndex=0,sweeping=false;
 async function sweepFinals(){
- if(sweeping||document.hidden)return;
+ if(!allowed||sweeping||document.hidden)return;
  const now=Date.now(),done=new Set(events.filter(e=>e.phase==='final').map(e=>e.key));
  const pending=events.filter(e=>!done.has(e.key)&&e.data?.kick<now-90*60000);
  const days=[...new Set(pending.map(e=>tr(e.data.kick).slice(0,10)))].sort().reverse();
@@ -428,7 +494,7 @@ function consider(r){
  r.queuedAI=true;if(r.level===3)waitAI.unshift(r);else waitAI.push(r);pumpAI();
 }
 function pumpAI(){
- if(aiRunning||!aiReady||!config.auto||document.hidden||!waitAI.length||Date.now()<aiPause)return;
+ if(!allowed||aiRunning||!aiReady||!config.auto||document.hidden||!waitAI.length||Date.now()<aiPause)return;
  const r=waitAI.shift();r.queuedAI=false;
  if(rows[r.idx]!==r||(!r.live&&r.time<=Date.now()))return pumpAI();
  aiRunning=1;
@@ -603,12 +669,22 @@ async function enrich(r,version){
    if(!m||m.id!==matchID(r)||m.status!=='live'||m.home_score+'-'+m.away_score!==r.detail.split('|')[1])throw Error('Skor güncelleniyor');
    if(/^(ht|half[ -]?time|break|devre)$/i.test(m.status_text||''))r.label='HT · '+liveScore(r);
    Object.assign(r,analyse(m));
+   if(r.recovery){
+    const local=historyOf(r).some(e=>e.phase==='live'&&e.source==='engine'&&e.data?.stats);
+    if(local)await Promise.race([r.recovery,new Promise(resolve=>setTimeout(resolve,900))]);
+    else await r.recovery;
+    if(version!==rev)return;
+   }
    const history=historyOf(r).reverse().filter(e=>e.phase==='live'&&e.source==='engine'&&e.data?.stats);
    const previous=history[0];
    const same=previous&&Date.now()-previous.at<30000&&previous.minute===r.label.split(' · ')[0]&&previous.score===liveScore(r)&&JSON.stringify(previous.data.stats)===JSON.stringify(r.stats);
    r.trend=liveTrend(r,previous,Date.now(),calibration('engine'),history);
+   if(previous&&!same&&!r.trend.previousId){
+    r.trend.resume=resumeChange(r,previous,Date.now());
+    if(r.trend.resume&&r.trend.half)r.trend.reason='Son kayıtla karşılaştırıldı';
+   }
    if(same&&previous.data.reason&&previous.data.version===9){
-    for(const k of ['stalled','windows','pace','accelerating','half','critical','clock','pressure','side','next','projected','delta','interval','previousId','reason','bucket','learned','adjustment'])r.trend[k]=previous.data[k];
+    for(const k of ['resume','stalled','windows','pace','accelerating','half','critical','clock','pressure','side','next','projected','delta','interval','previousId','reason','bucket','learned','adjustment'])r.trend[k]=previous.data[k];
     r.cachedReading=true;
    }
    Object.assign(r,{pressure:r.trend.pressure,side:r.trend.side,next:r.trend.next});
@@ -655,7 +731,7 @@ async function enrich(r,version){
 let queue=[],running=0,drawTimer,scan=12;
 function scheduleDraw(){clearTimeout(drawTimer);drawTimer=setTimeout(draw,250)}
 function schedule(r,priority=false){
- if(!r||r.final||r.ready||r.loading||r.queued||(!r.live&&r.summary&&!priority&&(!r.competitionSlug||r.checkedTable)))return;
+ if(!allowed||!r||r.final||r.ready||r.loading||r.queued||(!r.live&&r.summary&&!priority&&(!r.competitionSlug||r.checkedTable)))return;
  r.queued=true;
  if(priority)queue.unshift(r);else queue.push(r);
  pump();
@@ -706,10 +782,11 @@ function londonDay(time){
  return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');
 }
 async function markets(list,v){
+ if(!ownerAccess())return;
  const days=[...new Set(list.map(r=>londonDay(r.time)))];
  for(const day of days){
   try{
-   const data=JSON.parse(await fetchRaw('https://sahalabai.onrender.com/v1/market/'+day,300000));
+   const data=await sendJournal({market:day});
    if(rev!==v)return;
    const index=new Map();
    for(const x of data.matches){
@@ -729,7 +806,7 @@ async function markets(list,v){
 }
 function marketInfo(r,full=false){
  const m=r.market;
- if(!m)return full?'<p>Bu maç için eşleşen oran kaydı yok.</p>':'';
+ if(!m)return full&&ownerAccess()?'<p>Bu maç için eşleşen oran kaydı yok.</p>':'';
  const fmt=arr=>arr.map(x=>Number(x).toFixed(2)).join(' / ');
  const part=(x,n)=>x+'/'+n+' · %'+Math.round(x*100/n);
  const s=m.sample;
@@ -751,7 +828,7 @@ function trendBox(r){
  const t=r.trend;
  if(!t)return '';
  const title=t.half==='HT'?'İY':'MS';
- const label=t.critical?'Kritik dakika':t.interval?'Son '+t.interval+' sn':'Canlı takip';
+ const label=t.resume?'Ara · '+t.resume.seconds+' sn':t.critical?'Kritik dakika':t.interval?'Son '+t.interval+' sn':'Canlı takip';
  return '<span class="between event"><small>'+label+'</small><b class="'+(t.critical?'miss':'mint')+'">'+esc(t.projected?title+' tahmini '+t.projected:t.reason)+'</b></span>';
 }
 function analysisBox(r){
@@ -817,6 +894,7 @@ function showDetail(r){
    const rec=r.trend.learned;
    if(rec?.n)html+='<p>Benzer koşullarda doğru gol yönü · '+rec.hits+'/'+rec.n+(rec.n>=12?' · Eşik ayarlandı':' · Öğrenme için veri toplanıyor')+'</p>';
   }
+  html+=liveHistory(r);
   html+='<p>Baskı payı son değişimlerle maç toplamını birleştirir. İlk ölçümde gol yönü bekletilir. Son beş dakikada daha güçlü ve tekrarlanan baskı aranır.</p>';
  }else{
   html+='<h3>'+esc(tr(r.time).slice(0,10).split('-').reverse().join('.'))+' · '+r.label+' TSİ</h3>';
@@ -869,7 +947,7 @@ $('filter').onclick=()=>{scan=12;only=!only;$('filter').classList.toggle('active
 $('search').oninput=()=>{scan=12;draw()};
 async function refresh(){
  clearTimeout(timer);
- if(document.hidden)return;
+ if(document.hidden||!allowed)return;
  const v=++rev,now=Date.now();busy=true;queue=[];waitAI=[];draw();
  try{
   const today=tr(now).slice(0,10);
@@ -893,7 +971,7 @@ async function refresh(){
   else syncWatch(rows);
   if(tab===1)rows.filter(r=>r.summary&&!r.competitionSlug).forEach(r=>recordMatch(r));
   if(!tab){
-
+   restoreRows(rows);
    rows.slice().sort((a,b)=>Number(favorites.has(b.key))-Number(favorites.has(a.key))).forEach(r=>schedule(r));
   }
   stamp=tr(now).slice(-5);
@@ -927,7 +1005,9 @@ document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{
  window.scrollTo(0,0);refresh();
 });
 $('refresh').onclick=()=>{if(!busy)refresh()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();setTimeout(sweepFinals,15000)}});
+document.addEventListener('visibilitychange',()=>document.hidden?pauseRadar():resumeRadar());
+window.addEventListener('pagehide',pauseRadar);
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeRadar()});
 
 const model='nvidia/nemotron-3-ultra-550b-a55b';
 function nativeAI(op,value=''){
@@ -939,13 +1019,87 @@ function nativeAI(op,value=''){
   else receive(id,0,'');
  });
 }
+let allowed=false,checking=false,pass=null,expiryTimer,verifyTimer;
+const plans={trial:'5 dakika',week:'7 gün',fortnight:'15 gün',month:'1 ay',unlimited:'Sınırsız',owner:'Yönetici'};
+async function license(op,extra={}){
+ return JSON.parse(await nativeAI('license',JSON.stringify({access:{op,...extra}})));
+}
+function lock(message){
+ allowed=false;rev++;queue=[];waitAI=[];clearTimeout(timer);clearTimeout(verifyTimer);clearTimeout(expiryTimer);
+ $('gate').hidden=false;$('gateNotice').textContent=message;
+ $('unlock').hidden=false;$('checkPass').hidden=false;
+ if(!$('modal').hidden)closePanel();
+ document.body.style.overflow='hidden';
+}
+async function verify(code='',resume=true){
+ if(checking)return;
+ checking=true;
+ if(!allowed){
+  $('unlock').hidden=true;$('checkPass').hidden=true;
+  $('gateNotice').textContent=code?'Etkinleştiriliyor…':'Lisans kontrol ediliyor…';
+ }
+ const start=performance.now();
+ try{
+  const info=await license(code?'activate':'status',{code});
+  if(!Object.hasOwnProperty.call(plans,info.plan)){
+   lock(info.error==='invalid'?'Anahtar geçersiz veya başka bir kuruluma bağlı.':'Devam etmek için geçerli bir anahtar gir.');return;
+  }
+  const remaining=info.expires?Date.parse(info.expires)-Date.parse(info.server)-(performance.now()-start):Infinity;
+  if(!(remaining>0)){lock('Lisans süresi doldu.');return}
+  clearTimeout(expiryTimer);clearTimeout(verifyTimer);
+  if(remaining<2147483647)expiryTimer=setTimeout(()=>lock('Lisans süresi doldu.'),remaining);
+  verifyTimer=setTimeout(()=>verify('',false),120000);
+  const first=!allowed;
+  pass=info;allowed=true;$('gate').hidden=true;$('passCode').value='';
+  if(first)document.body.style.overflow='';
+  if(first||resume){needsRestore=true;refresh();flush();setTimeout(sweepFinals,15000)}
+ }catch(e){
+  lock('Lisans doğrulanamadı. İnternet bağlantısını kontrol edip tekrar dene.');
+ }finally{checking=false}
+}
+$('unlock').onsubmit=e=>{e.preventDefault();const value=$('passCode').value.trim();if(value)verify(value)};
+$('checkPass').onclick=()=>verify();
+function passSettings(){
+ if(!pass)return;
+ $('detail').insertAdjacentHTML('afterbegin','<p class="mint">Lisans · '+plans[pass.plan]+(pass.expires?' · '+tr(Date.parse(pass.expires))+' TSİ':'')+'</p><div id="passAdmin"></div>');
+ if(pass.plan!=='owner')return;
+ const box=$('passAdmin');
+ box.innerHTML='<h3>Anahtar yönetimi</h3><select id="newPlan">'+Object.keys(plans).filter(k=>k!=='owner').map(k=>'<option value="'+k+'">'+plans[k]+'</option>').join('')+'</select><button class="more" id="issuePass">Anahtar oluştur</button><div id="passOutput"></div><button class="more" id="listPass">Son 100 anahtarı yönet</button><div id="passList"></div>';
+ $('issuePass').onclick=async e=>{
+  const button=e.currentTarget,out=$('passOutput');button.disabled=true;
+  try{
+   const p=await license('issue',{plan:$('newPlan').value});
+   if(!p.code)throw Error();
+   out.textContent=p.code+' · #'+p.id.slice(0,8)+' · Şimdi kaydet. Tekrar gösterilmez.';
+   const input=document.createElement('input');input.readOnly=true;input.value=p.code;input.onclick=()=>input.select();
+   out.textContent='#'+p.id.slice(0,8)+' · Kopyalamak için dokun. Tekrar gösterilmez.';out.append(input);
+  }catch(e){out.textContent='Anahtar oluşturulamadı.'}finally{button.disabled=false}
+ };
+ async function list(op='list',id){
+  const panel=$('passList');
+  try{
+   const p=await license(op,{id,plan:$('newPlan').value});
+   if(op==='replace'&&p.code){
+    const out=$('passOutput');out.textContent='Yeni kod · #'+p.id.slice(0,8);
+    const field=document.createElement('input');field.value=p.code;field.readOnly=true;field.onclick=()=>field.select();out.append(field);return list();
+   }
+   panel.innerHTML=p.items.map(x=>'<div class="event">#'+esc(x.id.slice(0,8))+' · '+plans[x.plan]+' · '+(!x.activated?'Kullanılmadı':x.expires?tr(Date.parse(x.expires)):'Etkin')+' <button class="more" data-op="change" data-pass="'+esc(x.id)+'">Süreyi değiştir</button><button class="more" data-op="replace" data-pass="'+esc(x.id)+'">Yeni kod ve cihaz sıfırlama</button><button class="more" data-op="revoke" data-pass="'+esc(x.id)+'">İptal et</button></div>').join('')||'Anahtar yok.';
+   for(const btn of panel.querySelectorAll('button'))btn.onclick=()=>{
+    if(btn.dataset.confirm==='1'){btn.disabled=true;list(btn.dataset.op,btn.dataset.pass)}
+    else{btn.dataset.confirm='1';btn.textContent=btn.dataset.op==='revoke'?'Kalıcı iptali doğrula':(btn.dataset.op==='change'?'Bugünden başlat · ':'Eski kodu sil ve yenile · ')+plans[$('newPlan').value]}
+   };
+  }catch(e){panel.textContent='İşlem doğrulanamadı.'}
+ }
+ $('listPass').onclick=()=>list();
+}
+
 function settings(){
  opened=null;
  $('modal').hidden=false;document.body.style.overflow='hidden';
  $('panelTitle').textContent='SahaLabAI · Ayarlar';
  $('detail').innerHTML='<h3 class="mint">NVIDIA · Nemotron 3 Ultra</h3><p id="keyState">Kontrol ediliyor…</p><input type="password" id="token" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="NVIDIA API anahtarı" placeholder="NVIDIA API anahtarı"><div class="flex"><button class="more" id="storeKey">Kaydet</button><button class="more" id="deleteKey">Anahtarı sil</button></div><p>Anahtar bu cihazda saklanır. Otomatik analiz açıkken maç verileri NVIDIA’ya gönderilir. Motor ve AI analizleri Neon’a kaydedilir. Hesabının kullanım kotası geçerlidir.</p><h3>Neon · Sunucu arşivi</h3><p>Web servisinin kayıtları. Mobil maçlar arşiv kapalıyken de çalışır.</p><button class="more" id="historyBtn">Arşivi aç</button><div id="archiveList"></div>';
  document.querySelector('.sheet').scrollTop=0;
- configure();
+ configure();passSettings();
  const state=$('keyState'),input=$('token');
  nativeAI('status').then(s=>{if(state.textContent==='Kontrol ediliyor…')state.textContent=s==='ok'?'Anahtar kayıtlı':'Anahtar eklenmedi'});
  $('storeKey').onclick=async()=>{
@@ -957,10 +1111,18 @@ function settings(){
   state.textContent=aiReady?'Cihaza kaydedildi.':'Anahtar kaydedilemedi.';
  };
  $('deleteKey').onclick=async()=>{aiReady=false;waitAI=[];input.value='';state.textContent=await nativeAI('erase')==='ok'?'Anahtar silindi':'İşlem başarısız'};
+ if(!ownerAccess()){
+  $('sync').hidden=true;
+  $('deleteKey').parentNode.nextElementSibling.textContent='Analizler bu cihazda saklanır. Otomatik AI kendi NVIDIA kotanı kullanır.';
+  const h=$('historyBtn').previousElementSibling.previousElementSibling;
+  while(h.nextSibling)h.nextSibling.remove();
+  h.remove();return;
+ }
  $('historyBtn').onclick=async()=>{
+  if(!ownerAccess())return;
   const el=$('archiveList');el.textContent='Arşiv yükleniyor…';
   try{
-   const data=JSON.parse(await fetchRaw('https://sahalabai.onrender.com/archive'));
+   const data=await sendJournal({archive:true});
    el.innerHTML=data.matches.map(x=>'<div class="event"><small>'+esc(tr(utc(x.kick)))+' · TSİ</small><div>'+esc(x.home)+' – '+esc(x.away)+'</div><b class="mint">'+(x.forecast?'İlk MS tahmini '+esc(x.forecast.ms)+' ':'')+(x.score?'Son görülen skor '+esc(x.score):'')+'</b></div>').join('')||'Henüz analiz kaydı yok.';
   }catch(e){el.textContent='Arşive ulaşılamadı. Biraz sonra tekrar dene.'}
  };
@@ -968,7 +1130,7 @@ function settings(){
 $('ai').onclick=settings;
 
 nativeAI('status').then(x=>{aiReady=x==='ok';if(aiReady)rows.filter(r=>r.live&&r.ready).forEach(consider)});
-refresh();
+verify();
 
 if(config.lang==='en'){
  document.documentElement.lang='en';

@@ -26,8 +26,8 @@ vm.runInThisContext(source.slice(source.indexOf('const names='),source.indexOf('
  const response=await fetch('https://sahalabai.onrender.com/v1/journal',{method:'POST',
  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
  body:JSON.stringify({keys:['healthcheck']}),signal:AbortSignal.timeout(55000)});
- console.log('Journal read',response.status,response.ok&&(await response.json()).events.length===0);
-})().catch(err=>console.log('Journal read',err.name));
+ console.log('Private journal',response.status===403);
+})().catch(err=>console.log('Private journal',response.status===403);
 
 async function inspectSchema(path) {
  const res=await fetch(ss+path,{signal:AbortSignal.timeout(12000)});
@@ -43,23 +43,12 @@ inspectSchema('standings/?sport=football&slug=english-premier-league').catch(e=>
 inspectSchema('football/live/').catch(e=>console.log(e.name));
 inspectSchema('fixtures/?sport=football&status=upcoming&limit=2').catch(e=>console.log(e.name));
 
-// Read-only smoke check of the deployed aggregate and the exact mobile pairing logic.
 (async()=>{
- const day='2026-12-30',endpoint='https://sahalabai.onrender.com/v1/market/'+day;
- const res=await fetch(endpoint,{signal:AbortSignal.timeout(60000)});
- if(!res.ok)throw Error('status '+res.status);
- const raw=await res.text();
- const scope={Intl,Date,JSON,Map,Set,rev:1,clean,esc:String,fetchRaw:async url=>url===endpoint?raw:'',repaint(){},recordMatch(){}};
- vm.runInNewContext(source.slice(source.indexOf('function marketName'),source.indexOf('function trendBox')),scope);
- const r={home:'Newcastle United',away:'Nottingham Forest',time:Date.parse(day+'T19:30Z')};
- await scope.markets([r],1);
- if(!r.market)throw Error('Missing pair '+JSON.parse(raw).matches.length);
- const html=scope.marketInfo(r,true);
- console.log('Odds audit',JSON.stringify(r.market),html.includes('İY → MS'),scope.marketInfo(r).includes('0-0 → 0-0'));
- const fixtures=await fetch(plan(1,Date.now(),day)[1],{signal:AbortSignal.timeout(12000)});
- if(fixtures.ok){
-  const data=await fixtures.json();
-  const fixture=data.matches.find(m=>scope.marketName(m.home)==='newcastle'&&scope.marketName(m.away)==='nottmforest');
-  console.log('Odds fixture match',!!fixture,fixture?.time);
+ const token=require('node:crypto').randomBytes(32).toString('hex');
+ for(const op of ['status','list']){
+ const r=await fetch('https://sahalabai.onrender.com/v1/journal',{method:'POST',
+ headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+ body:JSON.stringify({access:{op}}),signal:AbortSignal.timeout(55000)});
+ console.log('License probe',op,r.status,(await r.json()).error);
  }
-})().catch(e=>console.log('Odds audit error',e.message.slice(0,70)));
+})().catch(e=>console.log(e.name));

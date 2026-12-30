@@ -363,7 +363,7 @@ async def feed(kind: str):
         m["detail"] = None
         if live and not m["conflict"] and m.get("sid"):
             m["detail"] = m["sid"]
-    record(kind, matches)
+    if asyncio.current_task() is getattr(app.state,"warmer",None): record(kind, matches)
     return dict(
         matches=matches,
         feeds=meta,
@@ -473,19 +473,7 @@ async def warm_archive():
 @app.on_event("startup")
 async def prepare_archive():
     if archive.url:
-        asyncio.create_task(warm_archive())
-
-@app.get("/archive")
-async def history_api():
-    if not archive.url:
-        raise HTTPException(503, "Arşiv kapalı")
-    try:
-        data, result = await read("archive:list",60,archive.recent)
-        if data['error']:
-            raise ValueError()
-        return {"matches":result}
-    except Exception:
-        raise HTTPException(503, "Arşive geçici olarak ulaşılamıyor")
+        app.state.warmer=asyncio.create_task(warm_archive())
 
 # An installation is identified by a random bearer token, never a provider key.
 import hashlib
@@ -514,6 +502,7 @@ async def journal(request: Request):
             raise HTTPException(413)
     try:
         body=json.loads(buf)
+        if not isinstance(body,dict):raise ValueError()
         events=body.get('events',[])
         keys=body.get('keys',[])
         if not isinstance(body.get('access',{}),dict): raise ValueError()
@@ -533,18 +522,32 @@ async def journal(request: Request):
     async with await archive.connect() as db:
         if 'access' in body:
             return await access_keys.handle(db,device,body['access'])
+        owner=await db.execute("SELECT id FROM public.mobile_passes WHERE plan='owner' AND bound=%s AND NOT disabled",(device,))
+        identity=await owner.fetchone()
+        if not identity:raise HTTPException(403)
+        if body.get('archive'):
+            return {"matches":await archive.recent()}
+        if 'market' in body:
+            try: day=date.fromisoformat(body['market'])
+            except (ValueError,TypeError):raise HTTPException(400)
+            return await market_results(day)
+        legacy=body.get('legacy','')
+        if not isinstance(legacy,str) or not re.fullmatch('[a-f0-9]{64}',legacy):raise HTTPException(400)
+        previous=hashlib.sha256(('Bearer '+legacy).encode()).hexdigest()
+        device=hashlib.sha256(('owner:'+str(identity[0])).encode()).hexdigest()
+        partitions=[device,previous]
         if body.get('resume') and keys:
             cur=await db.execute("""SELECT snapshot FROM (SELECT snapshot,row_number() OVER
              (PARTITION BY match_key ORDER BY (snapshot->>'at') DESC) AS rn FROM public.radar_events
-             WHERE device=%s AND phase='live' AND source='engine' AND match_key=ANY(%s)) AS t WHERE rn<=14""",(device,keys[:24]))
+             WHERE device=ANY(%s) AND phase='live' AND source='engine' AND match_key=ANY(%s)) AS t WHERE rn<=14""",(partitions,keys[:24]))
             return {'events':[row[0] for row in await cur.fetchall()]}
         if clean:
             await db.execute("""INSERT INTO public.radar_events(device,event_id,match_key,phase,source,snapshot)
             SELECT %s, obj->>'id',obj->>'key',obj->>'phase',obj->>'source',obj
             FROM jsonb_array_elements(%s::jsonb) AS obj ON CONFLICT DO NOTHING""",(device,json.dumps(clean)))
         if keys:
-            cur=await db.execute("""SELECT snapshot FROM public.radar_events WHERE device=%s AND match_key=ANY(%s)
-                 ORDER BY received DESC LIMIT 1200""",(device,keys))
+            cur=await db.execute("""SELECT snapshot FROM public.radar_events WHERE device=ANY(%s) AND match_key=ANY(%s)
+                 ORDER BY received DESC LIMIT 1200""",(partitions,keys))
             return {'events':[row[0] for row in await cur.fetchall()]}
     return {'saved':len(clean)}
 
@@ -557,7 +560,7 @@ async def market_boot():
         task=asyncio.create_task(market.worker())
         app.state.market_worker=task
 
-@app.get("/v1/market/{day}")
+
 async def market_results(day: date):
     if not archive.url:
         raise HTTPException(503)

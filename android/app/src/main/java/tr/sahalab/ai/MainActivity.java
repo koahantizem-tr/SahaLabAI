@@ -38,9 +38,21 @@ public class MainActivity extends Activity {
         page.loadUrl("file:///android_asset/radar.html");
     }
     public class Bridge {
-        private synchronized String vault(String op,String value)throws Exception{
-            String alias="sahalab.nim";
-            android.content.SharedPreferences prefs=getSharedPreferences("nim",MODE_PRIVATE);
+        private synchronized String installation() throws Exception{
+            String id=vault("read","","installation10");
+            if(id==null){
+                byte[] random=new byte[32];
+                new java.security.SecureRandom().nextBytes(random);
+                StringBuilder b=new StringBuilder();
+                for(byte x:random)b.append(String.format(java.util.Locale.ROOT,"%02x",x&255));
+                id=b.toString();
+                if(!"ok".equals(vault("save",id,"installation10")))throw new IOException();
+            }
+            return id;
+        }
+        private synchronized String vault(String op,String value,String scope)throws Exception{
+            String alias="sahalab."+scope;
+            android.content.SharedPreferences prefs=getSharedPreferences(scope,MODE_PRIVATE);
             java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");
             ks.load(null);
             if(op.equals("erase")){
@@ -72,8 +84,8 @@ public class MainActivity extends Activity {
                 String result="missing";
                 HttpURLConnection c=null;
                 try{
-                    boolean journal=op.equals("journal");
-                    String key=journal?value.substring(0,value.indexOf('|')):vault(op,value);
+                    boolean license=op.equals("license"),journal=op.equals("journal")||license;
+                    String key=license?installation():journal?value.substring(0,value.indexOf('|')):vault(op,value,"nim");
                     if(key!=null&&(op.equals("ask")||journal)){
                         c=(HttpURLConnection)new URL(journal?"https://sahalabai.onrender.com/v1/journal":"https://integrate.api.nvidia.com/v1/chat/completions").openConnection();
                         c.setInstanceFollowRedirects(false);
@@ -81,7 +93,7 @@ public class MainActivity extends Activity {
                         c.setRequestMethod("POST");c.setDoOutput(true);
                         c.setRequestProperty("Authorization","Bearer "+key);
                         c.setRequestProperty("Content-Type","application/json");
-                        try(OutputStream stream=c.getOutputStream()){stream.write((journal?value.substring(value.indexOf('|')+1):value).getBytes("UTF-8"));}
+                        try(OutputStream stream=c.getOutputStream()){stream.write((journal&&!license?value.substring(value.indexOf('|')+1):value).getBytes("UTF-8"));}
                         int status=c.getResponseCode();result="http-"+status;
                         if(status==200)try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                             byte[] buf=new byte[8192];int n;

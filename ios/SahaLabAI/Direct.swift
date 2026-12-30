@@ -33,11 +33,11 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
 import Security
 
-private func vault(_ op:String, _ value:String) -> String? {
+private func vault(_ op:String, _ value:String, _ account:String="nvidia") -> String? {
     let base:[String:Any] = [
         kSecClass as String:kSecClassGenericPassword,
         kSecAttrService as String:"tr.sahalab.ai.nim",
-        kSecAttrAccount as String:"nvidia"
+        kSecAttrAccount as String:account
     ]
     var query = base
     if op == "erase" {
@@ -72,13 +72,28 @@ extension Bridge: URLSessionTaskDelegate {
                 page?.evaluateJavaScript("receive(\(id),\(code),'\(b64)')",completionHandler:nil)
             }
         }
-        if op == "journal" {
-            guard let split = value.firstIndex(of:"|") else {reply(400,nil);return}
+        if op == "journal" || op == "license" {
+            let token:String
+            let payload:String
+            if op == "license" {
+                if let saved = vault("read","","installation10") {token=saved}
+                else {
+                    var bytes=[UInt8](repeating:0,count:32)
+                    guard SecRandomCopyBytes(kSecRandomDefault,32,&bytes)==errSecSuccess else {reply(0,nil);return}
+                    token=bytes.map{String(format:"%02x",$0)}.joined()
+                    guard vault("save",token,"installation10")=="ok" else {reply(0,nil);return}
+                }
+                payload=value
+            } else {
+                guard let split = value.firstIndex(of:"|") else {reply(400,nil);return}
+                token=String(value[..<split])
+                payload=String(value[value.index(after:split)...])
+            }
             var post=URLRequest(url:URL(string:"https://sahalabai.onrender.com/v1/journal")!,timeoutInterval:55)
             post.httpMethod="POST"
-            post.setValue("Bearer "+String(value[..<split]),forHTTPHeaderField:"Authorization")
+            post.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
             post.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            post.httpBody=Data(value[value.index(after:split)...].utf8)
+            post.httpBody=Data(payload.utf8)
             let client=URLSession(configuration:.ephemeral,delegate:self,delegateQueue:nil)
             client.dataTask(with:post){data,response,_ in
                 let status=(response as? HTTPURLResponse)?.statusCode ?? 0
