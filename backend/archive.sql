@@ -12,3 +12,12 @@ CREATE TABLE IF NOT EXISTS public.match_archive (
 );
 GRANT USAGE ON SCHEMA public TO saha_app;
 GRANT SELECT, INSERT, UPDATE ON public.match_archive TO saha_app;
+DO $$ BEGIN
+CREATE TABLE IF NOT EXISTS public.radar_events (
+device text NOT NULL, event_id text NOT NULL, match_key text NOT NULL,
+phase text NOT NULL CHECK(phase in ('pre','live','final')), source text NOT NULL,
+snapshot jsonb NOT NULL, received timestamptz NOT NULL DEFAULT now(),
+PRIMARY KEY(device,event_id));
+CREATE INDEX IF NOT EXISTS radar_lookup ON public.radar_events(device,match_key,received);
+GRANT INSERT,SELECT ON public.radar_events TO saha_app;
+END $$;

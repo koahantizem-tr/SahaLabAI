@@ -486,3 +486,55 @@ async def history_api():
         return {"matches":result}
     except Exception:
         raise HTTPException(503, "Arşive geçici olarak ulaşılamıyor")
+
+# An installation is identified by a random bearer token, never a provider key.
+import hashlib
+import json
+from fastapi import Request
+journal_window = deque()
+
+@app.post("/v1/journal")
+async def journal(request: Request):
+    if not archive.url:
+        raise HTTPException(503)
+    auth = request.headers.get("authorization","")
+    if not re.fullmatch(r"Bearer [a-f0-9]{64}", auth):
+        raise HTTPException(401)
+    device = hashlib.sha256(auth.encode()).hexdigest()
+    while journal_window and journal_window[0][0] < clock()-60:
+        journal_window.popleft()
+    if len(journal_window)>=300 or sum(d==device for _,d in journal_window)>=35:
+        raise HTTPException(429)
+    journal_window.append((clock(),device))
+    buf = bytearray()
+    async for part in request.stream():
+        buf.extend(part)
+        if len(buf)>131072:
+            raise HTTPException(413)
+    try:
+        body=json.loads(buf)
+        events=body.get('events',[])
+        keys=body.get('keys',[])
+        if not isinstance(events,list) or len(events)>24 or not isinstance(keys,list) or len(keys)>200:
+            raise ValueError()
+        if any(not isinstance(k,str) or len(k)>360 for k in keys):
+            raise ValueError()
+        clean=[]
+        for e in events:
+            if (not re.fullmatch('[a-f0-9]{32}',e['id']) or e['phase'] not in ('live','final','pre')
+                or e['source'] not in ('engine','nvidia','result') or not isinstance(e['key'],str)
+                or not 1<=len(e['key'])<=360 or len(json.dumps(e,ensure_ascii=False))>7000):
+                raise ValueError()
+            clean.append({k:e[k] for k in ('id','key','phase','source','at','score','minute','pick','exact','next','text','data','grade') if k in e})
+    except (ValueError,KeyError,TypeError,AttributeError,RecursionError):
+        raise HTTPException(400)
+    async with await archive.connect() as db:
+        if clean:
+            await db.execute("""INSERT INTO public.radar_events(device,event_id,match_key,phase,source,snapshot)
+            SELECT %s, obj->>'id',obj->>'key',obj->>'phase',obj->>'source',obj
+            FROM jsonb_array_elements(%s::jsonb) AS obj ON CONFLICT DO NOTHING""",(device,json.dumps(clean)))
+        if keys:
+            cur=await db.execute("""SELECT snapshot FROM public.radar_events WHERE device=%s AND match_key=ANY(%s)
+                 ORDER BY received DESC LIMIT 1200""",(device,keys))
+            return {'events':[row[0] for row in await cur.fetchall()]}
+    return {'saved':len(clean)}
