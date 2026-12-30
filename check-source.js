@@ -19,3 +19,12 @@ vm.runInThisContext(source.slice(source.indexOf('const names='),source.indexOf('
   console.log(slug,'recent:',games.length,'halves:',games.filter(g=>g.ht).length,'keys:',Object.keys(data).join(','));
  }
 })().catch(err=>console.log(err.name));
+
+// Read-only deployment probe, independent of the deterministic offline tests.
+(async()=>{
+ const token=require('node:crypto').randomBytes(32).toString('hex');
+ const response=await fetch('https://sahalabai.onrender.com/v1/journal',{method:'POST',
+ headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+ body:JSON.stringify({keys:['healthcheck']}),signal:AbortSignal.timeout(55000)});
+ console.log('Journal read',response.status,response.ok&&(await response.json()).events.length===0);
+})().catch(err=>console.log('Journal read',err.name));
