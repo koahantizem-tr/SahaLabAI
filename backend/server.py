@@ -538,3 +538,20 @@ async def journal(request: Request):
                  ORDER BY received DESC LIMIT 1200""",(device,keys))
             return {'events':[row[0] for row in await cur.fetchall()]}
     return {'saved':len(clean)}
+
+import market
+from datetime import date
+
+@app.on_event("startup")
+async def market_boot():
+    if archive.url:
+        task=asyncio.create_task(market.worker())
+        app.state.market_worker=task
+
+@app.get("/v1/market/{day}")
+async def market_results(day: date):
+    if not archive.url:
+        raise HTTPException(503)
+    info,data=await read('odds:'+day.isoformat(),300,lambda:market.daily(day))
+    if info["error"]: raise HTTPException(503)
+    return {"matches":data}
