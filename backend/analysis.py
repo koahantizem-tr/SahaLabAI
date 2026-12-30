@@ -71,11 +71,44 @@ def describe(m):
         )
     if m.get("stats"):
         names = {
-            "Shots on Target": "İsabet",
-            "Shots off Target": "İsabetsiz",
+            "Shots on Target": "İsabetli şut",
+            "Shots off Target": "İsabetsiz şut",
             "Corners": "Korner",
             "Dangerous Attacks": "Tehlikeli atak",
-            "Ball Possession": "Top %",
+            "Attacks": "Atak",
+            "Ball Possession": "Topa sahip olma %",
+            "Yellow Cards": "Sarı kart",
+            "Red Cards": "Kırmızı kart",
+            "Total Shots": "Şut",
+            "Expected Goals": "xG",
+            "Blocked Shots": "Engellenen şut",
+            "Offsides": "Ofsayt",
+            "Fouls": "Faul",
+            "Big Chances": "Net fırsat",
+            "Big Chances Missed": "Kaçan net fırsat",
+            "Goalkeeper Saves": "Kaleci kurtarışı",
+            "Saves": "Kurtarış",
+            "Total Passes": "Toplam pas",
+            "Accurate Passes": "İsabetli pas",
+            "Pass Accuracy": "Pas isabeti %",
+            "Crosses": "Orta",
+            "Successful Crosses": "Başarılı orta",
+            "Key Passes": "Kilit pas",
+            "Tackles": "Top kapma",
+            "Interceptions": "Pas arası",
+            "Clearances": "Uzaklaştırma",
+            "Duels Won": "Kazanılan mücadele",
+            "Aerial Duels Won": "Kazanılan hava topu",
+            "Shots Inside Box": "Ceza sahası içi şut",
+            "Shots Outside Box": "Ceza sahası dışı şut",
+            "Hit Woodwork": "Direkten dönen",
+            "Free Kicks": "Serbest vuruş",
+            "Goal Kicks": "Aut",
+            "Throw Ins": "Taç",
+            "Penalties": "Penaltı",
+            "Substitutions": "Oyuncu değişikliği",
+            "Expected Assists": "xA",
+            "Touches in Opposition Box": "Rakip ceza sahasında topla buluşma"
         }
-        return "   ·   ".join(f"{names[k]} {a}–{b}" for k, (a, b) in m["stats"].items())
+        return "   ·   ".join(f"{names.get(k,k)} {a:g}–{b:g}" for k, (a, b) in m["stats"].items())
     return ""
