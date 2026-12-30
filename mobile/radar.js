@@ -362,11 +362,25 @@ function liveTrend(r,previous,now,learning={},history=[previous]){
  base.pace=Math.round(total*100)/100;
  base.accelerating=speed[0]+speed[1]>total+0.5;
  if(total<0.5)return {...base,reason:'Yeni baskı yok'};
- const mix=Math.min(0.8,total/(total+3));
+ const recentSide=force[0]>force[1]?0:1;
+ const sustained=previous.data.delta && forcePair(previous.data.delta)[recentSide]>=2 &&
+   forcePair(previous.data.delta)[1-recentSide]<2 && latest[recentSide]>=4;
+ const mix=Math.max(sustained?0.78:0,Math.min(0.8,total/(total+3)));
  base.pressure=Math.round((1-mix)*r.pressure+mix*100*force[0]/total);
  base.side=Math.abs(base.pressure-50)<6?null:base.pressure>50?0:1;
  const i=base.side;
- if(i==null)return {...base,reason:'Baskı dengeli'};
+ if(i==null){
+  // A fresh, two-sided threat requires a continuous three-minute window.
+  const w=base.windows[3]?.totals, shots=w?.['Shots on Target'];
+  const target=critical?3:2;
+  if(!base.stalled&&dt<=1.5&&shots?.every(n=>n>=1)&&shots[0]+shots[1]>=target&&
+     on[0]+on[1]>=1&&latest.every(x=>x>0)&&total>=(critical?8:5)&&
+     (w.Corners||w['Dangerous Attacks']||w['Shots off Target'])&&
+     (left>0||on.every(n=>n>0))){
+   return {...base,overLine:score[0]+score[1]+0.5,reason:'İki takım da gol arıyor'};
+  }
+  return {...base,reason:'Baskı dengeli'};
+ }
  const diff=score[i]-score[1-i],cards=r.stats['Red Cards']||[0,0];
  const bucket=half+'-'+(critical?'late':'normal')+'-'+Math.sign(diff);
  const learned=learning[bucket]||{n:0,hits:0};
@@ -381,7 +395,7 @@ function liveTrend(r,previous,now,learning={},history=[previous]){
  if(latest[i]<=latest[1-i])return {...base,reason:'Yeni baskı teyit edilmedi'};
  const support=on[i]>0||((off?.[i]||0)>0&&(delta.Corners?.[i]||0)>0);
  const repeat=previous.data.side===i&&previous.data.previousId;
- if(!support||edge<threshold||margin<(critical?19:10)||critical&&(!on[i]||!repeat||left===0&&on[i]<2))
+ if(!support||edge<(sustained&&!critical&&on[i]&&margin>=18?threshold*0.7:threshold)||margin<(critical?19:10)||critical&&(!on[i]||!repeat||left===0&&on[i]<2))
   return {...base,reason:critical?'Kritik süre · teyit bekleniyor':'Baskı teyit edilmedi'};
  base.next=i;base.reason=critical?'Kritik süre · baskı sürüyor':'Yeni hücum üstünlüğü';
  if(left>5&&on[i]&&margin>=17&&edge>=threshold+2&&(repeat||on[i]>=2)){
@@ -406,7 +420,7 @@ function append(r,source,obj){
  e.id=hex(16);events.push(e);if(ownerAccess())outbox.push(e);persist();syncLabel();return e;
 }
 function snapshot(r){
- return {version:9,home:r.home,away:r.away,league:r.league,kick:r.time,score:liveScore(r),table:r.table,market:r.market,elo:r.elo,...r.trend,stats:r.stats,pressure:r.pressure,heat:r.heat,model:r.summary,form:r.form?.map(a=>a.map(g=>g.ft))};
+ return {version:9,model14:r.model14,home:r.home,away:r.away,league:r.league,kick:r.time,score:liveScore(r),table:r.table,market:r.market,elo:r.elo,...r.trend,stats:r.stats,pressure:r.pressure,heat:r.heat,model:r.summary,form:r.form?.map(a=>a.map(g=>g.ft))};
 }
 function recordMatch(r){
  if(r.fromArchive)return;
@@ -414,7 +428,7 @@ function recordMatch(r){
  if(r.live){
   if(!nums(liveScore(r))||r.cachedReading)return;
   const next=r.next==null?null:r.next===0?'1':'2';
-  r.engine=(r.pressure==null?'Yetersiz veri':severityLabel(r)+' · '+(r.side==null?'Dengeli':r.side?r.away:r.home))+' · '+(next?'Sıradaki gol '+(next==='1'?r.home:r.away):'Net sinyal yok');
+  r.engine=(r.pressure==null?'Yetersiz veri':severityLabel(r)+' · '+(r.side==null?'Dengeli':r.side?r.away:r.home))+' · '+(r.trend?.overLine?r.trend.overLine+' Üst':next?'Sıradaki gol '+(next==='1'?r.home:r.away):'Net sinyal yok');
   if(r.trend)r.engine+=' · '+r.trend.reason+(r.trend.projected?' · '+(r.trend.half==='HT'?'İY ':'MS ')+r.trend.projected:'');
   append(r,'engine',{next,text:r.engine,data:snapshot(r)});
   if(opened===r)showDetail(r);
@@ -431,6 +445,7 @@ function assess(e,end,goals=[],ht=null){
  const ft=nums(end);if(!ft)return {};
  const [h,a]=ft,res={};
  if(e.data?.preHT&&nums(ht))res.preHT=e.data.preHT===nums(ht).join('-');
+ if(e.source==='engine'&&Number.isFinite(e.data?.overLine))res.overLine=h+a>e.data.overLine;
  if(e.data?.projected){
   if(e.data.half==='HT'&&nums(ht))res.half=e.data.projected===nums(ht).join('-');
   if(e.data.half==='FT')res.liveFT=e.data.projected===ft.join('-');
@@ -461,7 +476,7 @@ function settle(r){
   if(item.phase==='final')continue;
   const grade=assess(item,r.final,r.goals,r.ht);
   for(const [metric,hit] of Object.entries(grade)){
-   const id=item.source+item.phase+metric+(metric==='next'?item.score:'');
+   const id=item.source+item.phase+metric+(metric==='next'?item.score:metric==='overLine'?item.data.overLine:'');
    if(seen.has(id))continue;
    if(metric==='next'&&item.data?.bucket)review.push([item.source,item.data.bucket,hit]);
    seen.add(id);results.push({source:item.source,phase:item.phase,metric,hit,id:item.id});
@@ -477,7 +492,7 @@ function settle(r){
  if(nums(r.final)&&e.some(x=>x.phase!=='final'))append(r,'result',{text:'MS '+r.final,grade:r.grades,data:{home:r.home,away:r.away,kick:r.time,league:r.league,ht:r.ht,goals:r.goals?.map(g=>({home_score:g.home_score,away_score:g.away_score,time:g.time,player:String(g.player||'').slice(0,65)}))}});
 }
 function rates(grades){
- const metrics={result:'1/X/2',exact:'Tam skor',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',preHT:'Maç önü İY'};
+ const metrics={result:'1/X/2',exact:'Tam skor',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY'};
  return ['engine','nvidia'].map(src=>{
   const lines=Object.keys(metrics).map(k=>{
    const a=grades.filter(g=>g.source===src&&g.metric===k);
@@ -496,7 +511,7 @@ function finalCard(r){
  return '<span class="strip between"><span>Ön tahmin <b>'+esc(pre?.exact||'—')+'</b></span><b>MS '+esc(r.final)+'</b></span>'+(rates(r.grades||[])||'<span class="rate">Ölçülebilir tahmin yok</span>');
 }
 function timeline(r){
- const mark={result:'1/X/2',exact:'MS',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',preHT:'Maç önü İY'};
+ const mark={result:'1/X/2',exact:'MS',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY'};
  return '<h3>Analiz geçmişi</h3>'+ (historyOf(r).filter(x=>x.phase!=='final').reverse().map(e=>{
   const g=Object.entries(assess(e,r.final,r.goals,r.ht)).map(([metric,hit])=>({metric,hit}));
   const stats=comparisons(e.data?.stats);
@@ -721,7 +736,7 @@ function recentForecast(form,context){
  const games=[];
  form.forEach((list,i)=>list.slice().reverse().forEach(g=>{
   const score={};for(const k of ['ft','ht'])if(g[k])score[k]=i?g[k].slice().reverse():g[k];
-  games.push({team1:i?'other':'A',team2:i?'B':'other',score});
+  games.push({team1:i?'other':'A',team2:i?'B':'other',date:g.date,score});
  }));
  return predict('A','B',games,context);
 }
@@ -783,7 +798,7 @@ async function enrich(r,version){
     if(r.trend.resume&&r.trend.half)r.trend.reason='Son kayıtla karşılaştırıldı';
    }
    if(same&&previous.data.reason&&previous.data.version===9){
-    for(const k of ['resume','stalled','windows','pace','accelerating','half','critical','clock','pressure','side','next','projected','delta','interval','previousId','reason','bucket','learned','adjustment'])r.trend[k]=previous.data[k];
+    for(const k of ['resume','stalled','windows','pace','accelerating','half','critical','clock','pressure','side','next','projected','overLine','delta','interval','previousId','reason','bucket','learned','adjustment'])r.trend[k]=previous.data[k];
     r.cachedReading=true;
    }
    Object.assign(r,{pressure:r.trend.pressure,side:r.trend.side,next:r.trend.next});
@@ -940,7 +955,7 @@ function analysisBox(r){
  if(r.live){
   if(r.trend&&!r.trend.half)return '<span class="strip">'+esc(r.trend.reason)+' · Tahmin bekletiliyor</span>';
   if(r.pressure==null)return '<span class="strip between"><b>Baskı</b>'+esc(r.error||(r.ready?'Yeterli şut verisi yok':'İstatistik bekleniyor…'))+'</span>'+signal('Sıradaki gol','Sinyal yok');
-  return '<span class="strip" style="display:block"><span class="between"><b class="mint">%'+r.pressure+'</b><span class="cut">Baskı · '+esc(name(r.side))+'</span><b class="sky">%'+(100-r.pressure)+'</b></span>'+bar([r.pressure,100-r.pressure])+'<span class="legend"><span>Ev sahibi</span><span>Deplasman</span></span></span>'+signal('Sıradaki gol',r.next==null?'Net sinyal yok':name(r.next))+trendBox(r);
+  return '<span class="strip" style="display:block"><span class="between"><b class="mint">%'+r.pressure+'</b><span class="cut">Baskı · '+esc(name(r.side))+'</span><b class="sky">%'+(100-r.pressure)+'</b></span>'+bar([r.pressure,100-r.pressure])+'<span class="legend"><span>Ev sahibi</span><span>Deplasman</span></span></span>'+(r.trend?.overLine?signal('Canlı skor tahmini',r.trend.overLine+' Üst'):signal('Sıradaki gol',r.next==null?'Net sinyal yok':name(r.next)))+trendBox(r);
  }
  if(!r.summary)return strengthInfo(r)+'<span class="strip between"><b>İY / MS</b>'+esc(r.error||(r.ready?'Yeterli geçmiş yok':'Takım formu inceleniyor…'))+'</span>'+signal('Maç önü','Form ve detay');
  const parts=r.summary.split('\n');
@@ -962,7 +977,7 @@ function draw(){
   if(!tab)need.slice(0,scan).forEach(r=>schedule(r));
   checking=need.slice(0,scan).filter(r=>!r.ready).length;
   rest=need.slice(scan).filter(r=>!r.ready).length;
-  visible=visible.filter(r=>r.live?r.side!=null:r.summary);
+  visible=visible.filter(r=>r.live?(r.side!=null||r.trend?.overLine):r.summary);
  }
  resultsHeader(visible);
  $('meta').innerHTML='<b>'+visible.length+' maç</b><span>'+esc(busy?'Güncelleniyor…':warning||'TSİ · '+stamp)+'</span>';
@@ -986,6 +1001,7 @@ function showDetail(r){
   if(rec?.n)html+=gauge('Benzer koşullarda doğru yön',rec.hits,rec.n,rec.hits+'/'+rec.n);
  }else{
   html+='<h3>'+esc(tr(r.time).slice(0,10).split('-').reverse().join('.'))+' · '+r.label+' TSİ</h3>';
+  if(r.model14)html+='<p class="mint">'+(r.model14==='lab14'?'Form + oran · Dixon–Coles':'İY · Dixon–Coles')+'</p>';
   if(r.summary)html+='<details class="vnotes"><summary>Model bilgisi</summary><p>'+(r.formModel?'İki takımın son maçlarına':'İç saha ve deplasman geçmişine')+' göre Poisson tahmini. 1 ev sahibi, X beraberlik, 2 deplasman. KG iki takımın da gol atmasıdır.</p></details>';
   else html+='<p>Skor tahmini için iki takımın da en az beş önceki sonucu gerekir. İlk yarı ayrıca hesaplanır.</p>';
   if(r.halfBusy)html+='<p>İlk yarı sonuçları inceleniyor…</p>';
@@ -1041,7 +1057,7 @@ function recallPre(r){
  const entry=prior.find(e=>e.source==='engine'&&e.data?.model);
  if(!entry)return false;
  const d=entry.data;
- Object.assign(r,{summary:d.model,table:d.table,elo:d.elo||r.elo,market:r.market||d.market,engine:entry.text,ready:true,checkedTable:true,fromArchive:true});
+ Object.assign(r,{summary:d.model,model14:d.model14,table:d.table,elo:d.elo||r.elo,market:r.market||d.market,engine:entry.text,ready:true,checkedTable:true,fromArchive:true});
  if(d.formRows)r.form=d.formRows;
  r.aiText=prior.find(e=>e.source==='nvidia'&&e.data?.model===d.model)?.text;
  return true;
@@ -1089,10 +1105,10 @@ async function refresh(){
   if(!data.matches.length&&data.feeds.every(f=>f.error))throw Error();
   queue=[];rows=data.matches.map((r,i)=>Object.assign(r,{idx:i,key:r.time+'|'+r.home+'|'+r.away,live:tab===0}));
   rebuildLeagues();
-  markets(rows,v);
+  const priceTask=markets(rows,v);
   if(tab===2){rows.forEach(settle);reconcile(rows,v)}
   else syncWatch(rows);
-  if(tab===1)preparePre(rows,v);
+  if(tab===1)priceTask.finally(()=>preparePre(rows,v));
   if(!tab){
    restoreRows(rows);
    rows.slice().sort((a,b)=>Number(favorites.has(b.key))-Number(favorites.has(a.key))).forEach(r=>schedule(r));

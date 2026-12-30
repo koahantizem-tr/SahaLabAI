@@ -14,6 +14,7 @@ public class MainActivity extends Activity {
     final ExecutorService io=Executors.newFixedThreadPool(5);
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(0xff080f1a);
         page=new WebView(this);
         page.setBackgroundColor(0xff080f1a);

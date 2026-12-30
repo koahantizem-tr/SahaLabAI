@@ -92,3 +92,22 @@ assert.equal(board(0,now,[JSON.stringify({matches:[{...live,status_text:'HT'}]})
 const enriched=analyse({stats:[{label:'xG',home:'1,56',away:0},{label:'Big chances',home:2,away:'1'},{label:'Pass Accuracy',home:'83%',away:'77%'},{label:'Saves',home:null,away:0},{label:'Corners',home:'',away:1},null]});
 assert.deepEqual(enriched.stats,{'Expected Goals':[1.56,0],'Big Chances':[2,1],'Pass Accuracy':[83,77]});
 assert.equal(enriched.pressure,null);
+function twoWay(score,quiet=false){
+ const trail=[];
+ for(let n=0;n<=3;n++){
+  const stats={'Shots on Target':[n,n],Corners:[n,n],'Dangerous Attacks':[2*n,2*n]};
+  if(quiet)stats['Shots on Target']=[0,0];
+  const minute=String(59+n),at=now+n*60000;
+  const row={live:true,label:minute+' · '+score,stats,pressure:50,side:null};
+  const t=liveTrend(row,trail[0],at,{},trail);
+  if(n<3)assert.equal(t.overLine,undefined);
+  trail.unshift({at,id:'b'+n,minute,score,data:{stats,...t}});
+ }
+ return trail[0].data;
+}
+assert.equal(twoWay('1-1').overLine,2.5);
+assert.equal(twoWay('2-1').overLine,3.5);
+assert.equal(twoWay('0-0').overLine,0.5);
+assert.equal(twoWay('1-1',true).overLine,undefined);
+assert.deepEqual(assess({source:'engine',data:{overLine:2.5}},'2-1'),{overLine:true});
+assert.deepEqual(assess({source:'engine',data:{overLine:2.5}},'1-1'),{overLine:false});
