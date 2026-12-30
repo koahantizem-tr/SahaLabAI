@@ -7,3 +7,4 @@ CREATE TABLE IF NOT EXISTS public.mobile_passes (
 );
 CREATE INDEX IF NOT EXISTS mobile_passes_bound ON public.mobile_passes(bound);
 GRANT SELECT,INSERT,UPDATE ON public.mobile_passes TO saha_app;
+CREATE UNIQUE INDEX IF NOT EXISTS mobile_single_owner ON public.mobile_passes(plan) WHERE plan='owner';

@@ -27,7 +27,7 @@ vm.runInThisContext(source.slice(source.indexOf('const names='),source.indexOf('
  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
  body:JSON.stringify({keys:['healthcheck']}),signal:AbortSignal.timeout(55000)});
  console.log('Private journal',response.status===403);
-})().catch(err=>console.log('Private journal',response.status===403);
+})().catch(err=>console.log('Private journal',err.name));
 
 async function inspectSchema(path) {
  const res=await fetch(ss+path,{signal:AbortSignal.timeout(12000)});
