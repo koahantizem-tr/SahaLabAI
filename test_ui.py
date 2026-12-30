@@ -43,6 +43,9 @@ with sync_playwright() as p:
    page.evaluate("async()=>{Date.now=()=>Date.UTC(2026,11,30,10,21,1);stats[0].away+=2; stats[1].away++;sample.matches[0].live_minute='65';await refresh()}")
    page.wait_for_timeout(600)
    assert page.evaluate("rows[0].next===1 && rows[0].trend.projected==='1-1'")
+   page.evaluate('refresh()')
+   page.wait_for_timeout(400)
+   assert page.evaluate('rows[0].cachedReading && rows[0].next===1')
   else:
    assert 'Sıra' in page.inner_text('body')
   print(page.inner_text('body')[:340])

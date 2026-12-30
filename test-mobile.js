@@ -60,3 +60,8 @@ const table=tablePair(payload,{competitionSlug:'tr',slugs:['aa','bb']});
 assert.ok(strength({table})>0);
 assert.notEqual(recentForecast([mock,mock],{table}),recentForecast([mock,mock]));
 assert.equal(tablePair(payload,{competitionSlug:'tr',slugs:['cc','bb']}),null);
+assert.deepEqual(assess({data:{preHT:'0-0'}},'2-0',[],'0-0'),{preHT:true});
+const weaker={...match,stats:{'Shots on Target':[1,1],Corners:[2,1]}};
+assert.equal(liveTrend(weaker,before,now).next,1);
+assert.equal(liveTrend(weaker,before,now).projected,null);
+assert.equal(liveTrend(weaker,before,now,{'HT-normal--1':{n:12,hits:0}}).next,null);

@@ -15,7 +15,7 @@ Python 3.12 önerilir. Yerel panel http://127.0.0.1:8000 adresinde açılır.
 
 ## Mobil uygulamalar
 
-Mobil sürüm 0.7, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
+Mobil sürüm 0.8, Android WebView ve iOS WKWebView içinde paketlenen arayüzü kullanır. İnternet isteklerini cihaz yapar. Render gerekmez. Canlı ekran 61 saniyede, maç önü 5 dakikada yenilenir. Yıldızlar cihazda saklanır. Test için node test-mobile.js çalıştırın.
 
 - Android 8 ve üstü. JDK 17, SDK 35 ve Gradle 8.9 ile `cd android && gradle :app:assembleDebug`.
 - iOS 16 ve üstü. macOS'ta `cd ios && xcodegen generate && open SahaLabAI.xcodeproj`. Cihaza kurulum için imzalama gerekir.
@@ -38,7 +38,7 @@ OpenFootball ile eşleşen maçlarda iç ve dış sahada en az beşer geçmiş m
 ## Sağlayıcılar
 
 - [Powered by SportScore](https://sportscore.com/) canlı skor, seçili detaylar ve program. [Koşullar](https://sportscore.com/developers/terms/). Görünür kaynak bağlantısını koruyun.
-- [OpenFootball](https://github.com/openfootball/football.json) yedi Avrupa ligi için sezon verileri. [OpenLigaDB](https://openligadb.de/lizenz) Bundesliga fikstürü, ODbL.
+- [OpenFootball](https://github.com/openfootball/football.json) sekiz Avrupa ligi için sezon verileri. [OpenLigaDB](https://openligadb.de/lizenz) Bundesliga fikstürü, ODbL.
 - [Football Mania / LiveScore MCP](https://livescoremcp.com/) ikinci canlı ve program sağlayıcısıdır. Kişisel değerlendirme ortamında PERSONAL_MCP=1 ile etkinleşir. Genel dağıtımda varsayılan kapalıdır.
 
 Depoya kullanıcı kayıtları, maç dökümleri veya gizli anahtarlar dahil edilmemiştir. Render DATABASE_URL ile Neon üzerinde match_archive tablosuna yazar. 
@@ -51,3 +51,11 @@ Ayarlar bölümünde NVIDIA anahtarı girildiğinde otomatik AI açıksa cihaz v
 Mobil cihaz, motor ve NVIDIA yorumlarını, skorları, istatistikleri ve değerlendirmeleri kurulum başına rastgele bir belirteçle /v1/journal üzerinden Neon radar_events tablosuna gönderir. Anahtar ve favori listesi bu isteğe dahil edilmez. Bağlantı kesilince kayıtlar yerel sırada bekler. Uygulama verileri silinirse belirteç de kaybolur. Bu sürümde cihazlar arasında hesap eşleştirme yoktur.
 
 Uygulama açıkken sonuç kontrolü başlangıçtan yaklaşık 15 saniye sonra ve ardından beş dakikada bir bekleyen bir maç gününü tarar. Biten Maçlar sekmesi de seçili günü kontrol eder. Başarı yüzdesi, doğru öngörü sayısının değerlendirilebilir öngörülere oranıdır. Motor ve NVIDIA ayrı sayılır. Maç önünde ilk geçerli 1/X/2 ve tam skor, canlıda skor başına ilk geçerli gol yönü değerlendirilir. İki takım da daha sonra gol atmışsa sıralama için olay kaydı gerekir. Gol beklenirken maç aynı skorla bittiyse tahmin yanlıştır. Geçmişe dönük tahmin üretilmez.
+
+## 0.8 karşılaştırma ve değerlendirme
+
+Uygulama açıkken Canlı ekranında yaklaşık 61 saniye arayla alınan ölçümler karşılaştırılır. Aynı skor ve yarıda, 30 saniye ile dört dakika arası ölçümler kabul edilir. Gol, devre değişimi, eksik veri ve düzeltilen sayaçlar için sinyal bekletilir. Karttaki baskı yüzdesi gol olasılığı değildir. İY ve MS skor senaryosu mevcut skora bir gol ekler. Son beş dakika ve 45+ / 90+ sürelerinde skor senaryosu üretilmez. Yön için tekrarlanan baskı ve isabet gerekir. Devre ve bitiş skorları ayrı ölçülür. Detayda tüm ölçülebilir yorumlar işaretlenir. Özette ilk geçerli tahmin sayılır.
+
+Motor skor farkının işareti, devre ve kritik süreye göre gruplandırılmış son 500 kayıtlı maçtan yararlanır. Aynı grupta 12 sonuçtan sonra yumuşatılmış isabet oranı gol yönü eşiğini sınırlı ölçüde ayarlar. Bu cihazdaki NVIDIA geçmişi de bağlam olarak gönderilir. Model ağırlıkları değişmez. Eşikler deneyseldir.
+
+SportScore tablosunda yalnızca aynı müsabakanın aynı grubunda iki takım da doğrulanırsa sezon istatistikleri kullanılır. SahaLab Elo, OpenFootball liginde önceki ve mevcut sezondan maç öncesinde bitmiş sonuçlarla hesaplanır. Başlangıç 1500, güncelleme katsayısı 20, ev avantajı 55, en az beş maç gerekir. Tablo ve Elo etkisinin toplamı log gol oranında ±0,22 ile sınırlıdır.
