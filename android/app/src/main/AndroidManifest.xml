@@ -2,8 +2,11 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
   <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="SahaLabAI" android:usesCleartextTraffic="false"
       android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+    <service android:name=".WatchService" android:foregroundServiceType="dataSync" android:exported="false"/>
     <service android:name=".Goals" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
     <activity android:name=".MainActivity" android:exported="true">
       <intent-filter>

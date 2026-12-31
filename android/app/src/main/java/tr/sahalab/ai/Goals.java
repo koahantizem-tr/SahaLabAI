@@ -19,18 +19,26 @@ public class Goals extends JobService {
         SharedPreferences p=prefs(c);
         p.edit().putString("config",value).apply();
         JobScheduler sched=c.getSystemService(JobScheduler.class);
-        if(!enabled||items.length()==0)sched.cancel(JOB);
+        if(enabled)check(c,items);
+        Intent intent=new Intent(c,WatchService.class);
+        if(!enabled||!opt.optBoolean("background",true)||items.length()==0){
+            sched.cancel(JOB);
+            c.stopService(intent);
+        }
         else{
             if(sched.getPendingJob(JOB)==null)
                 sched.schedule(new JobInfo.Builder(JOB,new ComponentName(c,Goals.class))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(900000L).build());
-            check(c,items);
+            if(WatchService.active(opt)) {
+                try{c.startForegroundService(intent);}catch(IllegalStateException ignored){}
+            }else c.stopService(intent);
         }
         return enabled;
     }
     static synchronized void check(Context c,JSONArray list)throws Exception{
         SharedPreferences p=prefs(c);
         JSONObject config=new JSONObject(p.getString("config","{}"));
+        if(c instanceof Service&&!config.optBoolean("background",true))return;
         if(!config.optBoolean("enabled"))return;
         JSONArray favorites=config.getJSONArray("watches");
         Set<String> ids=new HashSet<>();
@@ -71,7 +79,7 @@ public class Goals extends JobService {
                 con.setConnectTimeout(7000);con.setReadTimeout(12000);
                 try(Scanner s=new Scanner(con.getInputStream(),"UTF-8")){
                     JSONArray list=new JSONObject(s.useDelimiter("\\A").next()).getJSONArray("matches");
-                    if(!stopped)check(this,list);
+                    if(!stopped){check(this,list);if(WatchService.active(new JSONObject(prefs(this).getString("config","{}"))))try{startForegroundService(new Intent(this,WatchService.class));}catch(IllegalStateException ignored){}}
                 }
             }catch(Exception ignored){}finally{
                 if(con!=null)con.disconnect();

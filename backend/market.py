@@ -8,6 +8,7 @@ import archive
 
 DIVS = ('T1','E0','D1','SP1','I1','F1','N1','P1')
 BASE='https://www.football-data.co.uk/'
+totals={}
 UK=ZoneInfo('Europe/London')
 log=logging.getLogger("uvicorn.error")
 UPSERT="""INSERT INTO public.football_prices AS p(division,day,home,away,early,closing,hg,ag,hh,ah)
@@ -37,6 +38,13 @@ def parse(raw,fixtures=False):
             early=triplet(r,'Avg')
             if not h or not a or not early:continue
             row=dict(division=div,day=day,home=h,away=a,early=early)
+            if fixtures:
+                try:
+                    over,under=float(r['Avg>2.5']),float(r['Avg<2.5'])
+                    if 1<over<1000 and 1<under<1000:
+                        row['over25']=under/(under+over)
+                except (KeyError,TypeError,ValueError):
+                    pass
             if not fixtures:
                 hg,ag=int(r['FTHG']),int(r['FTAG'])
                 if min(hg,ag)<0:continue
@@ -72,6 +80,9 @@ async def refresh():
                 if rows:
                     async with await archive.connect() as db:
                         await db.execute(UPSERT,(json.dumps(rows),))
+                    if path=='fixtures.csv':
+                        totals.clear()
+                        totals.update({(r['division'],r['day'],r['home'],r['away']):r['over25'] for r in rows if 'over25' in r})
                 log.info('Football-Data %s %d',path,len(rows))
             except Exception as exc:
                 log.warning('Football-Data %s %s',path,type(exc).__name__)
@@ -119,5 +130,5 @@ async def daily(day):
                 WHERE division=%s AND day<%s AND day>=%s AND hg IS NOT NULL""",(div,day,day-timedelta(days=1095)))
             history=await cur.fetchall()
             for d,h,a,early,closing,hg in items:
-                if d==div:out.append(dict(home=h,away=a,division=d,**compare(history,early,closing if hg is not None else None)))
+                if d==div:out.append(dict(home=h,away=a,division=d,over25=totals.get((d,day.isoformat(),h,a)),**compare(history,early,closing if hg is not None else None)))
         return out

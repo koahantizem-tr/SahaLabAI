@@ -16,3 +16,7 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(parse(raw)[0]['closing'],[1.4,4,6])
         self.assertNotIn('closing',parse(raw,True)[0])
         self.assertFalse(parse(raw.replace('1.5','nan')))
+    def test_totals(self):
+        raw='Div,Date,HomeTeam,AwayTeam,AvgH,AvgD,AvgA,Avg>2.5,Avg<2.5\nT1,10/10/2026,A,B,1.5,3,5,1.6,2.4'
+        self.assertAlmostEqual(parse(raw,True)[0]['over25'],.6)
+        self.assertNotIn('over25',parse(raw.replace('1.6','nan'),True)[0])

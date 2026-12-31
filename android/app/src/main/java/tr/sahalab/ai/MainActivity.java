@@ -10,6 +10,9 @@ import java.net.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
+    static volatile boolean visible;
+    @Override protected void onResume(){super.onResume();visible=true;}
+    @Override protected void onPause(){visible=false;super.onPause();}
     WebView page;
     final ExecutorService io=Executors.newFixedThreadPool(5);
     @Override protected void onCreate(Bundle state){

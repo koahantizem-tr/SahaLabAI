@@ -11,6 +11,7 @@ struct SahaLabAI: App {
                 .onAppear { UIApplication.shared.isIdleTimerDisabled = phase == .active }
                 .onChange(of: phase) { state in
                     UIApplication.shared.isIdleTimerDisabled = state == .active
+                    if state == .background { Goals.schedule() }
                 }
                 .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         }

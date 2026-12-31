@@ -111,3 +111,12 @@ assert.equal(twoWay('0-0').overLine,0.5);
 assert.equal(twoWay('1-1',true).overLine,undefined);
 assert.deepEqual(assess({source:'engine',data:{overLine:2.5}},'2-1'),{overLine:true});
 assert.deepEqual(assess({source:'engine',data:{overLine:2.5}},'1-1'),{overLine:false});
+{
+ const x=[.45,.3,.25,0,1.5,1.5,1.5,1.2,1.2,1.2,.7,.7,.7,.6,.6,.6];
+ const plain=lab14(x,true),next=lab14(x,true,.72);
+ assert.deepEqual(plain.ft.p,next.ft.p);
+ assert.equal(next.enhanced,true);
+ assert.deepEqual(plain,lab14(x,true,null));
+ assert.ok(next.ft.over>lab14(x,true,.32).ft.over);
+ assert.ok(next.ft.both>0&&next.ft.both<1);
+}

@@ -7,7 +7,7 @@ let tab=0,rev=0,serial=0,rows=[],opened=null,favs=false,only=false,timer,stamp='
 const pending=new Map(),memo=new Map(),requests=new Map(),favorites=new Set();
 try{JSON.parse(localStorage.getItem('stars')||'[]').forEach(x=>favorites.add(x))}catch(e){}
 let picked='',league='',preDay='',pastDay='';
-const config={auto:true,lang:'tr',theme:'dark',enabled:false,sound:'default'};
+const config={background:true,auto:true,lang:'tr',theme:'dark',enabled:false,sound:'default'};
 let watched={};
 try{Object.assign(config,JSON.parse(localStorage.getItem('prefs7')||'{}'));watched=JSON.parse(localStorage.getItem('watched7')||'{}')}catch(e){}
 function keyLeague(r){return [r.country,r.league].filter(Boolean).join(' · ')}
@@ -67,7 +67,8 @@ function syncWatch(list,ask=false){
  }
  savePrefs();
  if(!ask&&!config.enabled)return;
- nativeAI('goals',JSON.stringify({...config,watches:Object.values(watched)})).then(s=>{
+ const fresh=new Set(list.filter(r=>r.detail).map(matchID));
+ nativeAI('goals',JSON.stringify({...config,watches:Object.values(watched).map(w=>({...w,score:fresh.has(w.id)||w.time>Date.now()?w.score:null}))})).then(s=>{
   if(s==='denied'){
    config.enabled=false;savePrefs();
    if($('alerts'))$('alerts').checked=false;
@@ -78,7 +79,7 @@ function syncWatch(list,ask=false){
 function configure(){
 
  $('panelTitle').textContent='Ayarlar';
- $('detail').insertAdjacentHTML('afterbegin','<div class="pref">Dil<select id="lang"><option value="tr">Türkçe</option><option value="en">English</option></select></div><div class="pref">Tema<select id="theme"><option value="dark">Gece</option><option value="light">Aydınlık</option><option value="auto">Sistem</option></select></div><label class="pref">Favori gol bildirimi<input id="alerts" type="checkbox"></label><div class="pref">Bildirim sesi<select id="sound"><option value="default">Varsayılan</option><option value="radar">Radar</option><option value="silent">Sessiz</option></select></div><p id="notice">Yıldızlı SportScore maçlarında skor artışını bildirir. Arka planda gecikme olabilir.</p>');
+ $('detail').insertAdjacentHTML('afterbegin','<div class="pref">Dil<select id="lang"><option value="tr">Türkçe</option><option value="en">English</option></select></div><div class="pref">Tema<select id="theme"><option value="dark">Gece</option><option value="light">Aydınlık</option><option value="auto">Sistem</option></select></div><label class="pref">Favori gol bildirimi<input id="alerts" type="checkbox"></label><label class="pref">Arka planda favori takibi<input id="background" type="checkbox"></label><div class="pref">Bildirim sesi<select id="sound"><option value="default">Varsayılan</option><option value="radar">Radar</option><option value="silent">Sessiz</option></select></div><p id="notice">Yıldızlı SportScore maçlarında skor artışını bildirir. Arka planda gecikme olabilir.</p>');
  for(const k of ['lang','theme','sound']){
   $(k).value=config[k];
   $(k).onchange=e=>{
@@ -90,8 +91,11 @@ function configure(){
  $('detail').insertAdjacentHTML('afterbegin','<label class="pref">Otomatik AI<input id="auto" type="checkbox"></label><small id="sync"></small>');
  $('auto').checked=config.auto;syncLabel();
  $('auto').onchange=e=>{config.auto=e.target.checked;savePrefs();if(config.auto){rows.filter(r=>r.live&&r.ready).forEach(consider);draw();pumpAI()}};
+ $('background').checked=config.background;
+ $('background').disabled=!config.enabled;
+ $('background').onchange=e=>{config.background=e.target.checked;syncWatch(rows,true)};
  $('alerts').checked=config.enabled;
- $('alerts').onchange=e=>{config.enabled=e.target.checked;syncWatch(rows,true)};
+ $('alerts').onchange=e=>{config.enabled=e.target.checked;$('background').disabled=!config.enabled;syncWatch(rows,true)};
 }
 function setTheme(){document.body.classList.toggle('light',config.theme==='light'||(config.theme==='auto'&&matchMedia('(prefers-color-scheme: light)').matches))}
 setTheme();
@@ -915,7 +919,7 @@ async function markets(list,v){
     if(londonDay(r.time)!==day)continue;
     const entry=index.get(marketName(r.home)+'|'+marketName(r.away));
     if(!entry||!entry.sample||!entry.early)continue;
-    r.market=r.final?entry:{early:entry.early,sample:entry.sample,division:entry.division};
+    r.market=r.final?entry:{early:entry.early,over25:entry.over25,sample:entry.sample,division:entry.division};
     if(!r.live&&!r.final&&r.ready&&r.summary)recordMatch(r);
     repaint(r);
    }
@@ -1001,7 +1005,7 @@ function showDetail(r){
   if(rec?.n)html+=gauge('Benzer koşullarda doğru yön',rec.hits,rec.n,rec.hits+'/'+rec.n);
  }else{
   html+='<h3>'+esc(tr(r.time).slice(0,10).split('-').reverse().join('.'))+' · '+r.label+' TSİ</h3>';
-  if(r.model14)html+='<p class="mint">'+(r.model14==='lab14'?'Form + oran · Dixon–Coles':'İY · Dixon–Coles')+'</p>';
+  if(r.model14)html+='<p class="mint">'+(r.model14==='market15'?'1X2 + Alt/Üst · Dixon–Coles':r.model14==='lab14'?'Form + oran · Dixon–Coles':'İY · Dixon–Coles')+'</p>';
   if(r.summary)html+='<details class="vnotes"><summary>Model bilgisi</summary><p>'+(r.formModel?'İki takımın son maçlarına':'İç saha ve deplasman geçmişine')+' göre Poisson tahmini. 1 ev sahibi, X beraberlik, 2 deplasman. KG iki takımın da gol atmasıdır.</p></details>';
   else html+='<p>Skor tahmini için iki takımın da en az beş önceki sonucu gerekir. İlk yarı ayrıca hesaplanır.</p>';
   if(r.halfBusy)html+='<p>İlk yarı sonuçları inceleniyor…</p>';
@@ -1326,7 +1330,7 @@ if(config.lang==='en'){
  $('search').placeholder='Search teams or leagues';
  const dict={
  'Puan durumu':'Standings','İkinci ölçüm bekleniyor':'Waiting for second sample','Kritik dakika':'Critical minute','Yeni baskı yok':'No new pressure','Baskı teyit edilmedi':'Pressure not confirmed','Canlı takip':'Tracking','Kritik süre · teyit bekleniyor':'Late phase · awaiting confirmation',
- 'Canlı':'Live','Maç Önü':'Pre-match','Biten Maçlar':'Finished','Bugün':'Today','Yarın':'Tomorrow','Maç önü':'Pre-match','MAÇ ÖNÜ':'PRE-MATCH','Tüm ligler':'All leagues','Ayarlar':'Settings','Dil':'Language','Tema':'Theme','Gece':'Midnight','Aydınlık':'Light','Sistem':'System','Varsayılan':'Default','Sessiz':'Silent','Bildirim sesi':'Alert sound','Favori gol bildirimi':'Goal alerts','Otomatik AI':'Auto AI','Yıldızlı SportScore maçlarında skor artışını bildirir. Arka planda gecikme olabilir.':'Alerts cover score increases in starred SportScore matches. Background updates may be delayed.',
+ 'Arka planda favori takibi':'Background favorite tracking','Canlı':'Live','Maç Önü':'Pre-match','Biten Maçlar':'Finished','Bugün':'Today','Yarın':'Tomorrow','Maç önü':'Pre-match','MAÇ ÖNÜ':'PRE-MATCH','Tüm ligler':'All leagues','Ayarlar':'Settings','Dil':'Language','Tema':'Theme','Gece':'Midnight','Aydınlık':'Light','Sistem':'System','Varsayılan':'Default','Sessiz':'Silent','Bildirim sesi':'Alert sound','Favori gol bildirimi':'Goal alerts','Otomatik AI':'Auto AI','Yıldızlı SportScore maçlarında skor artışını bildirir. Arka planda gecikme olabilir.':'Alerts cover score increases in starred SportScore matches. Background updates may be delayed.',
  'Maç detayı':'Match details','Maç istatistikleri':'Match stats','Sıradaki gol':'Next goal','Sinyal yok':'No signal','Net sinyal yok':'No clear signal','Dengeli':'Balanced','Baskı var':'Pressure','Baskı':'Pressure','Ev sahibi':'Home','Deplasman':'Away','İstatistik bekleniyor…':'Waiting for stats…','Yeterli şut verisi yok':'Limited shots data','Kaynağı aç ↗':'Open source ↗','✦ NVIDIA ile yorumla':'✦ Analyze with NVIDIA','Tahmin var':'Predictions','Gol analizi':'Goals','İlk yarı sonuçları inceleniyor…':'Checking half-time results…','Form ve detay':'Team form','Skor tahmini':'Score forecast','Goller':'Goals','Galibiyet':'Wins','Beraberlik':'Draws','Mağlubiyet':'Losses','Takım formu inceleniyor…':'Checking form…','Yeterli geçmiş yok':'Insufficient history','İY / MS':'HT / FT','İY':'HT','MS':'FT','Devre':'Half-time','Analiz geçmişi':'Prediction history','Ölçülebilir tahmin yok':'No eligible predictions','Ön tahmin':'Prediction','Başarı':'Accuracy','Tam skor':'Exact score','Motor':'Engine','Bu maç için kayıtlı tahmin yok.':'No predictions recorded.','Bu seçimde ölçülebilir tahmin yok.':'No eligible predictions for this selection.','İlk geçerli sonuç ve skor tahmini, canlıda ise her skor için ilk gol yönü sayılır. Doğrulanamayan gol sırası hesaba katılmaz.':'The first result and score forecasts count. Live picks count once per score. Unknown goal order is excluded.',
  'Anahtar ekle':'Add key','Anahtar kayıtlı':'Key saved','Anahtar eklenmedi':'No key saved','Kaydet':'Save','Anahtarı sil':'Delete key','Anahtar silindi':'Key deleted','Cihaza kaydedildi.':'Saved on device.','Arşivi aç':'Open archive','Neon · Sunucu arşivi':'Neon · Server archive','Web servisinin kayıtları. Mobil maçlar arşiv kapalıyken de çalışır.':'Server records. Mobile analysis works independently.','Anahtar bu cihazda saklanır. Otomatik analiz açıkken maç verileri NVIDIA’ya gönderilir. Motor ve AI analizleri Neon’a kaydedilir. Hesabının kullanım kotası geçerlidir.':'Your key stays on this device. Auto analysis sends match stats to NVIDIA and saves forecasts to Neon. Account limits apply.',
  'Baskı, maç boyunca biriken isabetli şut, tehlikeli atak, isabetsiz şut ve kornerleri ağırlıklandırır. Yüzdeler baskı payıdır. Sıradaki gol sinyali için en az dört şut, belirgin baskı ve isabet üstünlüğü gerekir. Sinyal deneyseldir.':'Pressure shares reflect shots, dangerous attacks and corners. The experimental next goal signal requires four shots, pressure and an advantage in shots on target.',

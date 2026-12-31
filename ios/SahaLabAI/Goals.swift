@@ -12,6 +12,7 @@ struct Watch: Codable {
 }
 struct Options: Codable {
     let enabled:Bool
+    let background:Bool?
     let lang:String
     let sound:String
     let watches:[Watch]
@@ -24,17 +25,21 @@ enum Goals {
         return try? JSONDecoder().decode(Options.self,from:data)
     }
     static func schedule(){
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:name)
-        guard let config=prefs,config.enabled,config.watches.contains(where:{$0.time/1000>Date().timeIntervalSince1970-14400}) else {return}
+        let now=Date().timeIntervalSince1970
+        guard let config=prefs,config.enabled,config.background != false,
+              let start=config.watches.map({$0.time/1000}).filter({$0>now-14400}).min() else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:name)
+            return
+        }
         let job=BGAppRefreshTaskRequest(identifier:name)
-        job.earliestBeginDate=Date(timeIntervalSinceNow:900)
+        job.earliestBeginDate=Date(timeIntervalSince1970:max(now+60,start))
         try? BGTaskScheduler.shared.submit(job)
     }
     static func configure(_ text:String,id:Int,page:WKWebView?){
         let data=Data(text.utf8)
         guard let config=try? JSONDecoder().decode(Options.self,from:data) else {return}
         defaults.set(data,forKey:"watch")
-        schedule()
+        if !config.enabled || config.background == false || config.watches.isEmpty || UIApplication.shared.applicationState != .active {schedule()}
         func reply(_ ok:Bool){
             let s=Data((ok ? "ok" : "denied").utf8).base64EncodedString()
             DispatchQueue.main.async {page?.evaluateJavaScript("receive(\(id),200,'\(s)')",completionHandler:nil)}
@@ -68,7 +73,7 @@ enum Goals {
     }
     static func background(_ task:BGTask){
         schedule()
-        guard prefs?.enabled==true else {task.setTaskCompleted(success:true);return}
+        guard prefs?.enabled==true,prefs?.background != false else {task.setTaskCompleted(success:true);return}
         let url=URL(string:"https://sportscore.com/api/v1/football/live/")!
         let req=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:14)
         let work=URLSession.shared.dataTask(with:req){ data,_,_ in
@@ -79,7 +84,7 @@ enum Goals {
                       let a=m["home_score"],let b=m["away_score"] else {return nil}
                 return Watch(id:String(key),time:0,home:m["home"] as? String ?? "",away:m["away"] as? String ?? "",score:"\(a)-\(b)")
             }
-            DispatchQueue.main.async {check(list);task.setTaskCompleted(success:true)}
+            DispatchQueue.main.async {if prefs?.background != false {check(list)};task.setTaskCompleted(success:true)}
         }
         task.expirationHandler={work.cancel()}
         work.resume()
