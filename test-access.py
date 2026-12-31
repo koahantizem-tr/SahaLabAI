@@ -59,3 +59,15 @@ async def shared_test():
     print('PASS: five devices, one worker, one saved prediction and five cache hits')
 if __name__=='__main__':
     asyncio.run(shared_test())
+async def final_test():
+    import shared,server
+    async with await psycopg.AsyncConnection.connect('') as db:
+        await db.execute("""CREATE TABLE IF NOT EXISTS public.forecast_scores (match_key text NOT NULL, prediction_id text NOT NULL, phase text NOT NULL, source text NOT NULL, issued_ms bigint NOT NULL, metric text NOT NULL, prediction text NOT NULL, actual text, hit boolean, counted boolean NOT NULL, ft text NOT NULL, ht text, updated timestamptz DEFAULT now(), PRIMARY KEY(match_key,prediction_id,metric))""")
+        key="1798659000000|fulham|arsenal"
+        event=dict(id='b'*32,at=1798680000000,key=key,phase='final',source='result',score='1-2',data={'home':'Fulham','away':'Arsenal','ht':'0-1'})
+        await shared.handle(db,{},[event],[],server.readable_event)
+        cur=await db.execute('SELECT metric,hit FROM public.forecast_scores WHERE counted')
+        assert dict(await cur.fetchall())=={'exact':True,'preHT':True}
+        print('PASS: final score and half-time accuracy persisted')
+if __name__=='__main__':
+    asyncio.run(final_test())

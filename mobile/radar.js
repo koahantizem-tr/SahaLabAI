@@ -469,12 +469,20 @@ function recordMatch(r){
   const pick=probs.filter(n=>n===high).length===1?['1','X','2'][probs.indexOf(high)]:null;
   const exact=r.summary.match(/MS (\d+-\d+)/)?.[1];
   r.engine=r.summary.split('\n')[0]+' · '+(pick?'1/X/2 '+pick:'Dengeli');
-  append(r,'engine',{pick,exact,text:r.engine,data:{...snapshot(r),formRows:r.form?.map(a=>a.slice(0,8).map(g=>({ft:g.ft,ht:g.ht,date:g.date,op:String(g.op||'').slice(0,35)}))),preHT:r.summary.match(/İY (\d+-\d+)/)?.[1]}});
+  append(r,'engine',{pick,exact,text:r.engine,data:{...snapshot(r),formRows:r.form?.map(a=>a.slice(0,10).map(g=>({own:g.own,ft:g.ft,ht:g.ht,date:g.date,op:String(g.op||'').slice(0,35)}))),preHT:r.summary.match(/İY (\d+-\d+)/)?.[1]}});
  }
 }
 function assess(e,end,goals=[],ht=null){
  const ft=nums(end);if(!ft)return {};
  const [h,a]=ft,res={};
+ if(e.data?.late||e.phase==='pre'&&e.at>=e.data?.kick)return {};
+ if(e.phase==='pre'&&e.source==='engine'){
+  const p=[...String(e.data?.model||'').split('\n').pop().matchAll(/%(\d+)/g)].map(m=>+m[1]);
+  if(p.length===2){
+   if(p[0]!==50)res.over25=(p[0]>50)===(h+a>=3);
+   if(p[1]!==50)res.btts=(p[1]>50)===(h>0&&a>0);
+  }
+ }
  if(e.data?.preHT&&nums(ht))res.preHT=e.data.preHT===nums(ht).join('-');
  if(e.source==='engine'&&Number.isFinite(e.data?.overLine))res.overLine=h+a>e.data.overLine;
  if(e.data?.projected){
@@ -522,7 +530,7 @@ function settle(r){
  if(nums(r.final)&&(!last||last.data?.ht!==r.ht||(!last.data?.goals&&r.goals?.length)||last.grade?.length!==r.grades.length)&&e.some(x=>x.phase!=='final'))append(r,'result',{text:'MS '+r.final,grade:r.grades,data:{home:r.home,away:r.away,kick:r.time,league:r.league,ht:r.ht,goals:r.goals?.map(g=>({home_score:g.home_score,away_score:g.away_score,time:g.time,player:String(g.player||'').slice(0,65)}))}});
 }
 function rates(grades){
- const metrics={result:'1/X/2',exact:'Tam skor',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY'};
+ const metrics={result:'1/X/2',exact:'Tam skor',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY',over25:'2.5 Alt/Üst',btts:'KG Var/Yok'};
  return ['engine','nvidia'].map(src=>{
   const lines=Object.keys(metrics).map(k=>{
    const a=grades.filter(g=>g.source===src&&g.metric===k);
@@ -555,7 +563,7 @@ function finalCard(r){
  return '<span class="strip between"><span>Ön tahmin <b>'+esc(pre?.exact||'—')+'</b></span><b>MS '+esc(r.final)+'</b></span>'+(rates(r.grades||[])||'<span class="rate">Ölçülebilir tahmin yok</span>');
 }
 function timeline(r){
- const mark={result:'1/X/2',exact:'MS',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY'};
+ const mark={result:'1/X/2',exact:'MS',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY',over25:'2.5 Alt/Üst',btts:'KG Var/Yok'};
  return '<h3>Analiz geçmişi</h3>'+ (historyOf(r).filter(x=>x.phase!=='final').reverse().map(e=>{
   const g=Object.entries(assess(e,r.final,r.goals,r.ht)).map(([metric,hit])=>({metric,hit}));
   const stats=comparisons(e.data?.stats);
@@ -1067,6 +1075,7 @@ function analysisBox(r){
  }
  if(!r.summary)return strengthInfo(r)+'<span class="strip between"><b>İY / MS</b>'+esc(r.error||(r.ready?'Yeterli geçmiş yok':'Takım formu inceleniyor…'))+'</span>'+signal('Maç önü','Form ve detay');
  const parts=r.summary.split('\n');
+ if(parts.length<3)return signal('Tahmin',parts[0]);
  const p=parts[1].split("%").slice(1).map(x=>parseInt(x,10));
  p[p.indexOf(Math.max(...p))]+=100-p.reduce((a,b)=>a+b,0);
  return '<span class="strip" style="display:block"><span class="between"><span>Skor tahmini</span><b>'+esc(parts[0])+'</b></span>'+bar(p)+'<span class="legend"><span class="mint">1 · %'+p[0]+'</span><span>X · %'+p[1]+'</span><span class="sky">2 · %'+p[2]+'</span></span></span>'+strengthInfo(r)+signal('Gol analizi',parts[2].replace('İki takım gol','KG'));

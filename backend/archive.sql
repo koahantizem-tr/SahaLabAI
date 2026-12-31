@@ -24,3 +24,5 @@ END $$;
 
 CREATE TABLE IF NOT EXISTS public.analysis_leases (job text PRIMARY KEY, holder text NOT NULL, until_at timestamptz NOT NULL);
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.analysis_leases TO saha_app;
+CREATE TABLE IF NOT EXISTS public.forecast_scores (match_key text NOT NULL, prediction_id text NOT NULL, phase text NOT NULL, source text NOT NULL, issued_ms bigint NOT NULL, metric text NOT NULL, prediction text NOT NULL, actual text, hit boolean, counted boolean NOT NULL, ft text NOT NULL, ht text, updated timestamptz DEFAULT now(), PRIMARY KEY(match_key,prediction_id,metric));
+GRANT SELECT,INSERT,UPDATE ON public.forecast_scores TO saha_app;

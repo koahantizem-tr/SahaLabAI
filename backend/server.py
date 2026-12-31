@@ -599,6 +599,7 @@ async def market_boot():
     if archive.url:
         task=asyncio.create_task(market.worker())
         app.state.market_worker=task
+        app.state.final_worker=asyncio.create_task(shared.catch_up(archive,remote,readable_event))
 
 
 async def market_results(day: date):

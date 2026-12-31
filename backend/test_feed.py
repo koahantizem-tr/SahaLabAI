@@ -78,3 +78,19 @@ class Legacy(unittest.TestCase):
         self.assertNotIn('preHT',e['data'])
         for item in [dict(e,source='nvidia'),dict(e,data={'model':'İY —  ·  MS 1-1'})]:
             self.assertEqual(s.readable_event(item),item)
+
+class Scoring(unittest.TestCase):
+    def test_history(self):
+        from scoring import evaluate
+        def event(i,phase,**extra):
+            return dict(key='match',id=str(i),at=i,phase=phase,source='engine',**extra)
+        pre=event(1,'pre',pick='1',exact='2-1',data={'kick':10,'preHT':'0-0','model':'3+ gol %55 · KG %43'})
+        live=[event(i,'live',score='0-0',next='1',data={'half':'FT','projected':'2-1'}) for i in (11,12)]
+        end=event(13,'final',score='2 – 1',data={'ht':'0-0'})
+        out=evaluate([pre,*live,end])
+        self.assertTrue(all(g['hit'] is None for g in out if g['metric']=='next'))
+        end['data']['goals']=[dict(home_score=1,away_score=0)]
+        out=evaluate([pre,*live,end])
+        self.assertEqual(sum(g['counted'] and g['metric']=='next' for g in out),1)
+        self.assertEqual(sum(g['metric']=='next' and g['hit'] for g in out),2)
+        self.assertEqual([g['metric'] for g in out if not g['hit']],['btts'])
