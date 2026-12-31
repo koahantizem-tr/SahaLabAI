@@ -37,3 +37,25 @@ async def verify():
 if __name__=='__main__':
     assert 'PGPORT' in os.environ
     asyncio.run(verify())
+
+async def shared_test():
+    import shared,server
+    async with await psycopg.AsyncConnection.connect('') as db:
+        await db.execute("CREATE TABLE public.radar_events(device text,event_id text,match_key text,phase text,source text,snapshot jsonb,received timestamptz default now(),primary key(device,event_id))")
+        await db.execute("CREATE TABLE public.analysis_leases(job text primary key,holder text,until_at timestamptz)")
+    key="1798659000000|fulham|arsenal"
+    body={'claim':dict(key=key,phase='pre',source='engine',state='')}
+    async def claim(i):
+        async with await psycopg.AsyncConnection.connect('') as db:
+            return (await shared.claim(db,str(i),body,server.readable_event))['status']
+    statuses=await asyncio.gather(*(claim(i) for i in range(5)))
+    assert statuses.count('compute')==1 and statuses.count('wait')==4,statuses
+    event=dict(id='a'*32,at=1798600000000,key=key,phase='pre',source='engine',data={'model':'İY 0-1  ·  MS 1-2','secret':'hidden'},exact='1-2')
+    async with await psycopg.AsyncConnection.connect('') as db:
+        await shared.handle(db,{},[event]*5,[],server.readable_event)
+        data=await shared.handle(db,{'finishedDay':'2026-12-30'},[],[],server.readable_event)
+        assert len(data['events'])==1 and data['events'][0]['data']['preHT']=='0-1' and 'secret' not in str(data)
+    assert (await asyncio.gather(*(claim(i) for i in range(5))))==['ready']*5
+    print('PASS: five devices, one worker, one saved prediction and five cache hits')
+if __name__=='__main__':
+    asyncio.run(shared_test())

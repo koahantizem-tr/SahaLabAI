@@ -114,7 +114,7 @@ const device=stored('device7',null)||hex(32);
 let events=stored('events7',[]),outbox=stored('outbox7',[]),flushing=false,aiReady=false,aiPause=0,aiRunning=0,waitAI=[],linkState='';
 try{localStorage.setItem('device7',JSON.stringify(device))}catch(e){}
 function persist(){
- if(events.length>1700){
+ if(events.length>1700&&tab!==2){
   const keep=new Set(events.filter(e=>e.phase==='pre').slice(-750));
   events=events.filter(e=>!keep.has(e)).slice(-(1700-keep.size)).concat([...keep]).sort((a,b)=>a.at-b.at);
  }
@@ -135,6 +135,11 @@ function mergeRecords(list){
  events.sort((a,b)=>a.at-b.at);
 }
 mergeRecords(outbox);
+if(!stored('sharedMigration17',false)){
+ const queued=new Set(outbox.map(e=>e.id));
+ for(const e of events)if(!queued.has(e.id)&&/^[a-f0-9]{32}$/.test(e.id)&&e.key&&e.phase!=='final')outbox.push(e);
+ try{localStorage.setItem('outbox7',JSON.stringify(outbox));localStorage.setItem('sharedMigration17','true')}catch{}
+}
 async function recoverLive(list){
  const keys=list.map(matchKey);
  try{
@@ -144,7 +149,7 @@ async function recoverLive(list){
  }catch(e){needsRestore=true;linkState='Cihaz kaydı kullanılıyor'}
 }
 function restoreRows(list){
- if(!needsRestore||!ownerAccess())return;
+ if(!needsRestore||!allowed)return;
  needsRestore=false;
  for(let i=0;i<list.length;i+=24){
   const group=list.slice(i,i+24),task=recoverLive(group);
@@ -264,17 +269,39 @@ function resumeRadar(){
 }
 
 function ownerAccess(){return allowed&&pass?.plan==='owner'}
-function sendJournal(body){
- if(!ownerAccess())return Promise.reject(Error('Yönetici gerekli'));
- return nativeAI('license',JSON.stringify({...body,legacy:device})).then(JSON.parse);
+let flushTimer;
+function queueFlush(ms=350){
+ if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;flush()},ms);
+}
+async function sendJournal(body){
+ if(body.market||body.archive){
+  if(!ownerAccess())throw Error('Yönetici gerekli');
+  return JSON.parse(await nativeAI('license',JSON.stringify({...body,legacy:device})));
+ }
+ if(!allowed)throw Error('Kapalı');
+ const result={events:[]};
+ for(let offset=0;offset<=100000;offset+=250){
+  const part=JSON.parse(await nativeAI('license',JSON.stringify({...body,shared:true,offset})));
+  if(body.events||body.claim)return part;
+  if(!Array.isArray(part.events))throw Error('Arşiv');
+  result.events.push(...part.events);
+  if(!part.more)return result;
+ }
+ throw Error('Arşiv sınırı');
 }
 async function flush(){
- if(!ownerAccess()||flushing||!outbox.length)return;
+ if(!allowed||flushing||!outbox.length)return;
  flushing=true;
  try{
-  const batch=outbox.slice(0,12);
+  const batch=[];
+  let bytes=0;
+  for(const e of outbox.slice(0,24)){
+   const size=new TextEncoder().encode(JSON.stringify(e)).length;
+   if(batch.length&&bytes+size>115000)break;
+   batch.push(e);bytes+=size;
+  }
   const res=await sendJournal({events:batch});
-  if(res.saved===batch.length){outbox.splice(0,batch.length);persist();linkState='Neon ✓'}
+  if(res.saved===batch.length){outbox.splice(0,batch.length);persist();linkState=res.skipped?'Eksik kayıt':'Neon ✓';if(outbox.length)queueFlush(2500)}
  }catch(e){linkState='Neon bağlantısı bekleniyor'}
  finally{flushing=false;syncLabel()}
 }
@@ -421,10 +448,10 @@ function append(r,source,obj){
  const e={key:matchKey(r),phase:r.final?'final':r.live?'live':'pre',source,at:Date.now(),score:r.final||liveScore(r),minute:r.live?r.label.split(' · ')[0]:null,...obj};
  const last=historyOf(r).reverse().find(x=>x.phase===e.phase&&x.source===source);
  if(source!=='nvidia'&&last&&last.minute===e.minute&&last.score===e.score&&last.text===e.text&&JSON.stringify(last.data)===JSON.stringify(e.data)&&JSON.stringify(last.grade)===JSON.stringify(e.grade))return last;
- e.id=hex(16);events.push(e);if(ownerAccess())outbox.push(e);persist();syncLabel();return e;
+ e.id=hex(16);events.push(e);outbox.push(e);persist();queueFlush();syncLabel();return e;
 }
 function snapshot(r){
- return {version:9,model14:r.model14,home:r.home,away:r.away,league:r.league,kick:r.time,score:liveScore(r),table:r.table,market:r.market,elo:r.elo,...r.trend,stats:r.stats,pressure:r.pressure,heat:r.heat,model:r.summary,form:r.form?.map(a=>a.map(g=>g.ft))};
+ return {version:9,state:r.state,model14:r.model14,home:r.home,away:r.away,league:r.league,kick:r.time,score:liveScore(r),table:r.table,market:r.market,elo:r.elo,...r.trend,stats:r.stats,pressure:r.pressure,heat:r.heat,model:r.summary,form:r.form?.map(a=>a.map(g=>g.ft))};
 }
 function recordMatch(r){
  if(r.fromArchive)return;
@@ -471,13 +498,13 @@ function assess(e,end,goals=[],ht=null){
  return res;
 }
 function settle(r){
- const e=historyOf(r),last=e.filter(x=>x.phase==='final'&&x.score===r.final).pop(),seen=new Set();
+ const e=historyOf(r),last=e.filter(x=>x.phase==='final'&&nums(x.score)?.join('-')===nums(r.final)?.join('-')).pop(),seen=new Set();
  if(!nums(r.final))return;
  r.ht=r.ht||last?.data?.ht;
  r.goals=r.goals||last?.data?.goals;
  const results=[],review=[];
  for(const item of e){
-  if(item.phase==='final')continue;
+  if(item.phase==='final'||item.data?.late||item.phase==='pre'&&item.at>=r.time)continue;
   const grade=assess(item,r.final,r.goals,r.ht);
   for(const [metric,hit] of Object.entries(grade)){
    const id=item.source+item.phase+metric+(metric==='next'?item.score:metric==='overLine'?item.data.overLine:'');
@@ -491,9 +518,8 @@ function settle(r){
   if(Object.keys(reviews).length>500)delete reviews[Object.keys(reviews)[0]];
   try{localStorage.setItem('reviews8',JSON.stringify(reviews))}catch(e){}
  }
- if(last&&last.grade?.length>results.length)r.grades=last.grade;
- else r.grades=results;
- if(nums(r.final)&&e.some(x=>x.phase!=='final'))append(r,'result',{text:'MS '+r.final,grade:r.grades,data:{home:r.home,away:r.away,kick:r.time,league:r.league,ht:r.ht,goals:r.goals?.map(g=>({home_score:g.home_score,away_score:g.away_score,time:g.time,player:String(g.player||'').slice(0,65)}))}});
+ r.grades=results;
+ if(nums(r.final)&&(!last||last.data?.ht!==r.ht||(!last.data?.goals&&r.goals?.length)||last.grade?.length!==r.grades.length)&&e.some(x=>x.phase!=='final'))append(r,'result',{text:'MS '+r.final,grade:r.grades,data:{home:r.home,away:r.away,kick:r.time,league:r.league,ht:r.ht,goals:r.goals?.map(g=>({home_score:g.home_score,away_score:g.away_score,time:g.time,player:String(g.player||'').slice(0,65)}))}});
 }
 function rates(grades){
  const metrics={result:'1/X/2',exact:'Tam skor',next:'Sıradaki gol',half:'Canlı İY',liveFT:'Canlı MS',overLine:'Canlı üst',preHT:'Maç önü İY'};
@@ -522,10 +548,10 @@ async function loadFinishedDay(day,v){
 }
 function resultsHeader(list){
  const box=$('rates');box.hidden=tab!==2;
- if(tab===2)box.innerHTML='<p>'+esc(ownerAccess()?archiveStatus:'Yalnızca cihaz kayıtları · Neon için Ayarlar → Yönetici girişi')+'</p><b>Başarı · '+list.filter(x=>x.grades?.length).length+' maç</b>'+(rates(list.flatMap(x=>x.grades||[]))||'<p>Bu seçimde ölçülebilir tahmin yok.</p>');
+ if(tab===2)box.innerHTML='<p>'+esc(archiveStatus)+'</p><b>Başarı · '+list.filter(x=>x.grades?.length).length+' maç</b>'+(rates(list.flatMap(x=>x.grades||[]))||'<p>Bu seçimde ölçülebilir tahmin yok.</p>');
 }
 function finalCard(r){
- const pre=historyOf(r).find(x=>x.phase==='pre'&&x.source==='engine');
+ const pre=historyOf(r).find(x=>x.phase==='pre'&&x.source==='engine'&&!x.data?.late&&x.at<r.time);
  return '<span class="strip between"><span>Ön tahmin <b>'+esc(pre?.exact||'—')+'</b></span><b>MS '+esc(r.final)+'</b></span>'+(rates(r.grades||[])||'<span class="rate">Ölçülebilir tahmin yok</span>');
 }
 function timeline(r){
@@ -539,7 +565,7 @@ function timeline(r){
 }
 async function reconcile(list,version){
  const keys=list.map(matchKey);
- for(let i=0;ownerAccess()&&i<keys.length;i+=80){
+ for(let i=0;allowed&&tab!==2&&i<keys.length;i+=80){
   if(version!==rev)return;
   try{
    const batch=keys.slice(i,i+80);
@@ -611,6 +637,13 @@ function consider(r){
  if(!r.fromArchive&&(!r.live||r.trend))recordMatch(r);
  if(r.fromArchive&&r.aiText)return;
  if(r.live&&(!r.trend?.half||!r.stats||!Object.keys(r.stats).length))return;
+ if(r.live&&r.cachedReading&&!aiReady&&!r.lookedUp){
+  r.lookedUp=true;
+  sendJournal({keys:[matchKey(r)]}).then(res=>{
+   const ai=res.events.reverse().find(e=>e.source==='nvidia'&&e.data?.state===r.state&&!e.data?.late);
+   if(ai){r.aiText=ai.text;repaint(r)}
+  }).catch(()=>{});
+ }
  if(!aiReady||!config.auto||r.thinking||r.queuedAI||Date.now()<aiPause)return;
  const prev=historyOf(r).reverse().find(x=>x.source==='nvidia'&&x.phase===(r.live?'live':'pre'));
  const unchanged=r.live?prev?.data?.version===9&&prev?.minute===r.trend?.clock&&!!prev&&prev.data?.reason===r.trend?.reason&&!!prev.data?.interval===!!r.trend?.interval&&!prev.data?.late&&prev.data?.engineProjection===r.trend?.projected&&prev.data?.half===r.trend?.half&&prev?.data?.critical===r.trend?.critical&&prev?.data?.next===r.trend?.next&&prev?.data?.side===r.side&&Date.now()-prev.at<300000:prev?.data?.model===r.summary;
@@ -638,6 +671,12 @@ async function askModel(r){
  if(r.live?(!r.ready||!r.stats||!Object.keys(r.stats).length):(!r.summary||Date.now()>=r.time)){
   r.comment='Yetersiz veri';repaint(r);return;
  }
+ r.thinking=true;
+ const job=await reserve(r,'nvidia');
+ r.thinking=false;
+ if(rows[r.idx]!==r)return;
+ if(job.status==='ready'){r.aiText=job.event.text;r.comment='';repaint(r);return}
+ if(job.status!=='compute'){r.comment='Ortak AI analizi bekleniyor';retryWork(r,true);return}
  const score=liveScore(r),label=r.label,data=snapshot(r);
  if(r.live){
   data.nvidiaHistory=calibration('nvidia')[data.bucket]||null;
@@ -793,11 +832,46 @@ async function halves(r){
  }
 }
 function matchID(r){return r.url.replace(/\/+$/,'').split('/').pop()}
+function liveState(r){
+ const raw=JSON.stringify([r.label,Object.entries(r.stats||{}).sort()]);
+ let a=2166136261,b=5381;
+ for(let i=0;i<raw.length;i++){
+  a=Math.imul(a^raw.charCodeAt(i),16777619);b=Math.imul(b,33)^raw.charCodeAt(i);
+ }
+ return (a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
+}
+async function reserve(r,source){
+ const key=matchKey(r),phase=r.live?'live':'pre',state=r.live?r.state:'';
+ if(r.live&&!state)return {status:'wait'};
+ try{
+  const res=await sendJournal({claim:{key,phase,source,state}});
+  if(res.status==='ready'&&res.event?.key===key&&res.event.source===source){
+   mergeRecords([res.event]);return res;
+  }
+  if(res.status==='compute')return res;
+ }catch{linkState='Ortak analiz bağlantısı bekleniyor'}
+ return {status:'wait'};
+}
+function retryWork(r,ai){
+ const v=rev;
+ setTimeout(()=>{
+  if(v!==rev||rows[r.idx]!==r||document.hidden)return;
+  if(ai){r.comment='';consider(r)}
+  else {r.queued=false;schedule(r)}
+ },6000+Math.random()*3000);
+}
 async function enrich(r,version){
  if(r.loading||r.ready||version!==rev)return;
  
  r.loading=true;
+ let waiting=false;
  try{
+  if(!r.live){
+   const job=await reserve(r,'engine');
+   if(version!==rev)return;
+   if(job.status==='ready'&&recallPre(r))return;
+   if(job.status!=='compute'){waiting=true;return}
+  }
   if(!r.live&&r.recalculate&&(!r.competitionSlug||!r.slugs?.every(Boolean)))r.summary=r.recalculate()||r.summary;
   if(r.live){
    if(!r.detail)throw Error('İstatistik bağlantısı yok');
@@ -810,6 +884,16 @@ async function enrich(r,version){
     if(local)await Promise.race([r.recovery,new Promise(resolve=>setTimeout(resolve,900))]);
     else await r.recovery;
     if(version!==rev)return;
+   }
+   r.state=liveState(r);
+   const job=await reserve(r,'engine');
+   if(version!==rev)return;
+   if(job.status==='wait'){waiting=true;return}
+   if(job.status==='ready'){
+    const t=job.event.data;
+    r.trend={...t,delta:t.delta||{},windows:t.windows||{},next:t.next??null,side:t.side??null};
+    Object.assign(r,{pressure:t.pressure??null,side:r.trend.side,next:r.trend.next,engine:job.event.text,cachedReading:true});
+    rankMatch(r);return;
    }
    const history=historyOf(r).reverse().filter(e=>e.phase==='live'&&e.source==='engine'&&e.data?.stats);
    const previous=history[0];
@@ -856,7 +940,9 @@ async function enrich(r,version){
   }
  }catch(e){r.error=e.message==='Skor güncelleniyor'?e.message:'Ayrıntılı veri alınamadı'}
  finally{
-  r.ready=true;r.loading=false;
+  r.loading=false;
+  if(waiting){r.comment='Ortak analiz bekleniyor';retryWork(r,false);repaint(r);return}
+  r.comment='';r.ready=true;
   if(version===rev){
    const card=$('c'+r.idx);
    if(card){card.className=r.live?"live "+severity(r):"";card.innerHTML=cardBody(r)}
@@ -1075,7 +1161,7 @@ $('search').oninput=()=>{scan=12;draw()};
 let lastLive=null, failures=0;
 try{lastLive=JSON.parse(localStorage.getItem('live13'))}catch{}
 function recallPre(r){
- const prior=historyOf(r).filter(e=>e.phase==='pre'&&e.at<r.time&&!e.data?.late).reverse();
+ const prior=historyOf(r).filter(e=>e.phase==='pre'&&e.at<r.time&&!e.data?.late);
  const entry=prior.find(e=>e.source==='engine'&&e.data?.model);
  if(!entry)return false;
  const d=entry.data;
@@ -1087,7 +1173,7 @@ function recallPre(r){
 async function preparePre(list,v){
  for(let i=0;i<list.length&&v===rev;i+=60){
   const batch=list.slice(i,i+60);
-  if(ownerAccess()){
+  if(allowed){
    try{
     const res=await sendJournal({keys:batch.map(matchKey),preOnly:true});
     if(v!==rev)return;
@@ -1115,7 +1201,7 @@ async function refresh(){
   $('next').disabled=tab===2&&date>=today;
   if(tab)$('day').value=date;
   $('filter').hidden=tab===2;
-  const archiveTask=tab===2&&ownerAccess()?loadFinishedDay(date,v):null;
+  const archiveTask=tab===2?loadFinishedDay(date,v):null;
   const urls=plan(tab,now,date);
   const raw=await Promise.all(urls.map((url,i)=>fetchRaw(url,i<2?60000:900000)));
   if(v!==rev)return;
@@ -1228,7 +1314,7 @@ async function openAccess(code,resume){
   verifyTimer=setTimeout(()=>verify('',false),120000);
  }
  if(first||resume||code||wasOwner!==ownerAccess()){
-  needsRestore=ownerAccess();refresh();flush();
+  needsRestore=true;refresh();flush();
   if(first)setTimeout(sweepFinals,15000);
  }
  if(code&&$('adminLogin')){
@@ -1327,8 +1413,8 @@ function settings(){
  };
  $('deleteKey').onclick=async()=>{aiReady=false;waitAI=[];input.value='';state.textContent=await nativeAI('erase')==='ok'?'Anahtar silindi':'İşlem başarısız'};
  if(!ownerAccess()){
-  $('sync').hidden=true;
-  $('deleteKey').parentNode.nextElementSibling.textContent='Analizler bu cihazda saklanır. Otomatik AI kendi NVIDIA kotanı kullanır.';
+  syncLabel();
+  $('deleteKey').parentNode.nextElementSibling.textContent='Maç analizleri ortak arşive kaydedilir. Otomatik AI kendi NVIDIA kotanı kullanır.';
   const h=$('historyBtn').previousElementSibling.previousElementSibling;
   while(h.nextSibling)h.nextSibling.remove();
   h.remove();return;

@@ -15,6 +15,8 @@ with sync_playwright() as p:
  const body=JSON.parse(value);
  const send=x=>receive(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(x)))));
  if(body.access)return send({plan:window.testPlan||'owner',expires:null,server:new Date().toISOString()});
+ if(body.claim)return send({status:'compute'});
+ if(body.finishedDay)return send({events:[...logDB.values()]});
  if(body.market){
   const sampleStats={n:30,paired:25,over:24,both:19,ht:[['0-0',12]],ft:[['2-1',6]],joint:[['0-0 → 2-1',4]]};
   return send({matches:[{home:'Ankara Yıldız',away:'İzmir Atletik',early:[1.9,3.2,4.2],sample:sampleStats}]});

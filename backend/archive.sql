@@ -21,3 +21,6 @@ PRIMARY KEY(device,event_id));
 CREATE INDEX IF NOT EXISTS radar_lookup ON public.radar_events(device,match_key,received);
 GRANT INSERT,SELECT ON public.radar_events TO saha_app;
 END $$;
+
+CREATE TABLE IF NOT EXISTS public.analysis_leases (job text PRIMARY KEY, holder text NOT NULL, until_at timestamptz NOT NULL);
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.analysis_leases TO saha_app;

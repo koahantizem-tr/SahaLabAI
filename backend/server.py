@@ -483,6 +483,7 @@ import hashlib
 import json
 from fastapi import Request
 import access_keys
+import shared
 journal_window = deque()
 
 def readable_event(e):
@@ -505,7 +506,7 @@ async def journal(request: Request):
     device = hashlib.sha256(auth.encode()).hexdigest()
     while journal_window and journal_window[0][0] < clock()-60:
         journal_window.popleft()
-    if len(journal_window)>=300 or sum(d==device for _,d in journal_window)>=35:
+    if len(journal_window)>=900 or sum(d==device for _,d in journal_window)>=160:
         raise HTTPException(429)
     journal_window.append((clock(),device))
     buf = bytearray()
@@ -527,14 +528,19 @@ async def journal(request: Request):
         for e in events:
             if (not re.fullmatch('[a-f0-9]{32}',e['id']) or e['phase'] not in ('live','final','pre')
                 or e['source'] not in ('engine','nvidia','result') or not isinstance(e['key'],str)
-                or not 1<=len(e['key'])<=360 or len(json.dumps(e,ensure_ascii=False))>7000):
+                or not 1<=len(e['key'])<=360 or len(json.dumps(e,ensure_ascii=False))>30000):
                 raise ValueError()
             clean.append({k:e[k] for k in ('id','key','phase','source','at','score','minute','pick','exact','next','text','data','grade') if k in e})
     except (ValueError,KeyError,TypeError,AttributeError,RecursionError):
         raise HTTPException(400)
+    if body.get('shared') is not True and sum(d==device for _,d in journal_window)>35 and 'access' in body and body['access'].get('op')=='activate':
+        raise HTTPException(429)
     async with await archive.connect() as db:
         if 'access' in body:
             return await access_keys.handle(db,device,body['access'])
+        if body.get('shared') is True:
+            if "claim" in body:return await shared.claim(db,device,body,readable_event)
+            return await shared.handle(db,body,clean,keys,readable_event)
         owner=await db.execute("SELECT id FROM public.mobile_passes WHERE plan='owner' AND bound=%s AND NOT disabled",(device,))
         identity=await owner.fetchone()
         if not identity:raise HTTPException(403)
