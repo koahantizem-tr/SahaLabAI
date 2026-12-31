@@ -3,7 +3,12 @@ import json,pathlib
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':414,'height':736},is_mobile=True,has_touch=True)
- page.on('pageerror',lambda e:print('ERROR',e))
+ def await_check(expr,timeout):
+  for _ in range(timeout//100):
+   if page.evaluate(expr):return
+   page.wait_for_timeout(100)
+  raise AssertionError((expr,page.evaluate("rows.map(r=>[r.ready,r.summary,r.error,r.fromArchive])")))
+ page.on('pageerror' ,lambda e:print('ERROR',e))
  page.on('console',lambda m:print(m.text[:150]) if m.type=='error' else None)
  page.route('https://**/*',lambda r:r.abort())
  data={'matches':[dict(home=h,away=a,competition=l,competition_slug='league'+str(i),time=f'2026-12-30T10:{30+i}:00Z',home_score='1',away_score='0',home_slug='home'+str(i),away_slug='away'+str(i),status='live',live_minute='64',url='/football/match/team'+str(i)+'/') for i,(h,a,l) in enumerate([('Ankara Yıldız','İzmir Atletik','Türkiye · 1. Lig'),('North City','West United','Premier League'),('Van Xuan Hai Dang Phu Dong U19','Ninh Binh U19','Vietnam U19 Championship')])]}
@@ -46,7 +51,7 @@ with sync_playwright() as p:
  page.goto(pathlib.Path('mobile/radar.html').resolve().as_uri())
  for i,name in enumerate(['live','pre']):
   if i:page.locator('nav button').nth(i).tap()
-  if i:page.wait_for_function("rows.length===3 && rows.every(r=>r.ready&&r.summary&&!r.summary.includes('İY —'))",timeout=18000)
+  if i:await_check("rows.length===3 && rows.every(r=>r.ready&&r.summary&&!r.summary.includes('İY —'))",timeout=18000)
   else:page.wait_for_timeout(650)
   assert ('Sıradaki gol' if i==0 else 'Skor tahmini') in page.inner_text('body')
   if not i:
@@ -88,7 +93,7 @@ with sync_playwright() as p:
     assert page.locator('.sheet').evaluate('s=>s.scrollWidth<=s.clientWidth+1')
   page.screenshot(path=''+name+'detail.png')
   page.locator('#ask').tap()
-  page.wait_for_function("document.querySelector('#response').textContent.includes('Test yorumu')",timeout=3000)
+  await_check("document.querySelector('#response').textContent.includes('Test yorumu')",timeout=3000)
   page.locator('#close').tap()
   page.locator('#search').fill('Ankara')
   assert page.locator('article').count()==1
@@ -106,7 +111,7 @@ with sync_playwright() as p:
   page.set_viewport_size({'width':414,'height':736})
  assert page.evaluate("rows.every(r=>historyOf(r).some(e=>e.phase==='pre'&&e.source==='engine'))")
  page.evaluate("async()=>{await flush();events=events.filter(e=>e.phase!=='pre');await refresh()}")
- page.wait_for_function("rows.length===3&&rows.every(r=>r.fromArchive&&r.summary)",timeout=4000)
+ await_check("rows.length===3&&rows.every(r=>r.fromArchive&&r.summary)",timeout=4000)
  assert page.locator('#day').input_value()=='2026-12-30'
  page.locator('#league').select_option(label='Premier League')
  assert page.locator('article').count()==1
