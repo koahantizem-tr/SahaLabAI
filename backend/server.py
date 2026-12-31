@@ -485,6 +485,16 @@ from fastapi import Request
 import access_keys
 journal_window = deque()
 
+def readable_event(e):
+    # Recover structured values only from explicit legacy engine predictions.
+    if e.get('phase')=='pre' and e.get('source')=='engine':
+        data=e.get('data') or {}
+        if isinstance(data,dict) and not data.get('preHT'):
+            m=re.match(r'^İY\s+(\d{1,2}-\d{1,2})(?=\s|$)',str(data.get('model') or e.get('text') or ''))
+            if m:return {**e,'data':{**data,'preHT':m[1]}}
+    return e
+
+
 @app.post("/v1/journal")
 async def journal(request: Request):
     if not archive.url:
@@ -553,18 +563,18 @@ async def journal(request: Request):
                 AND match_key >= %s AND match_key < %s AND phase IN ('final','pre')
                 ORDER BY received,device,event_id LIMIT 101 OFFSET %s""",(partitions,*bounds,offset))
             page=await cur.fetchall()
-            return {'events':[row[0] for row in page[:100]],'more':len(page)>100}
+            return {'events':[readable_event(row[0]) for row in page[:100]],'more':len(page)>100}
         if body.get('preOnly') and keys:
             cur=await db.execute("""SELECT DISTINCT ON (match_key,source) snapshot
                 FROM public.radar_events WHERE (device=ANY(%s) OR received < TIMESTAMPTZ '2026-12-30 16:15:53+00') AND phase='pre' 
                 AND match_key=ANY(%s) AND COALESCE(snapshot->'data'->>'late','false')!='true'
                 ORDER BY match_key,source,received DESC""",(partitions,keys))
-            return {'events':[row[0] for row in await cur.fetchall()]}
+            return {'events':[readable_event(row[0]) for row in await cur.fetchall()]}
         if body.get('resume') and keys:
             cur=await db.execute("""SELECT snapshot FROM (SELECT snapshot,row_number() OVER
              (PARTITION BY match_key ORDER BY (snapshot->>'at') DESC) AS rn FROM public.radar_events
              WHERE device=ANY(%s) AND phase='live' AND source='engine' AND match_key=ANY(%s)) AS t WHERE rn<=14""",(partitions,keys[:24]))
-            return {'events':[row[0] for row in await cur.fetchall()]}
+            return {'events':[readable_event(row[0]) for row in await cur.fetchall()]}
         if clean:
             await db.execute("""INSERT INTO public.radar_events(device,event_id,match_key,phase,source,snapshot)
             SELECT %s, obj->>'id',obj->>'key',obj->>'phase',obj->>'source',obj
@@ -572,7 +582,7 @@ async def journal(request: Request):
         if keys:
             cur=await db.execute("""SELECT snapshot FROM public.radar_events WHERE (device=ANY(%s) OR received < TIMESTAMPTZ '2026-12-30 16:15:53+00') AND match_key=ANY(%s)
                  ORDER BY received DESC LIMIT 1200""",(partitions,keys))
-            return {'events':[row[0] for row in await cur.fetchall()]}
+            return {'events':[readable_event(row[0]) for row in await cur.fetchall()]}
     return {'saved':len(clean)}
 
 import market

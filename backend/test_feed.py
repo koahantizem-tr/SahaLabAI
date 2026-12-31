@@ -70,3 +70,11 @@ class Board(unittest.IsolatedAsyncioTestCase):
                 rows = await s.football("en", 2026)
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["kick"].startswith("2026-12-31T00:00"))
+
+class Legacy(unittest.TestCase):
+    def test_read(self):
+        e={'phase':'pre','source':'engine','data':{'model':'İY 0-1  ·  MS 1-1'}}
+        self.assertEqual(s.readable_event(e)['data']['preHT'],'0-1')
+        self.assertNotIn('preHT',e['data'])
+        for item in [dict(e,source='nvidia'),dict(e,data={'model':'İY —  ·  MS 1-1'})]:
+            self.assertEqual(s.readable_event(item),item)
