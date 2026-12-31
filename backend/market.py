@@ -166,7 +166,29 @@ async def history18(db,key):
                        ft=[u,v] if x==name else [v,u],ht=None if j is None or k is None else [j,k] if x==name else [k,j])
                    for t,x,y,u,v,j,k in await cur.fetchall()])
     out={'form':form}
+    season=cutoff.replace(year=cutoff.year-int(cutoff.month<7),month=7,day=1)
+    cur=await db.execute('SELECT home,away,hg,ag,hh,ah FROM public.football_prices WHERE division=%s AND day>=%s AND day<%s AND hg IS NOT NULL',(div,season,cutoff))
+    out['profile']=league19(await cur.fetchall(),[p[1] for p in pair])
     cur=await db.execute("SELECT early FROM public.football_prices WHERE division=%s AND day=%s AND home=%s AND away=%s AND hg IS NULL",(div,day,pair[0][1],pair[1][1]))
     row=await cur.fetchone()
     if row:out['prices']=dict(early=list(map(float,row[0])),over25=totals.get((div,day.isoformat(),pair[0][1],pair[1][1])))
     return out
+
+def league19(matches,teams):
+    if not matches:return None
+    def summarize_team(name,venue):
+        pairs=[(h,a) if x==name else (a,h) for x,y,h,a,*rest in matches
+               if name in (x,y) and (venue is None or (name==x)==venue)]
+        return dict(p=len(pairs),w=sum(h>a for h,a in pairs),d=sum(h==a for h,a in pairs),
+            l=sum(h<a for h,a in pairs),gf=sum(h for h,a in pairs),ga=sum(a for h,a in pairs))
+    tables={name:summarize_team(name,None) for name in set(x for row in matches for x in row[:2])}
+    for t in tables.values():t['pts']=3*t['w']+t['d']
+    def key(t):return t['pts'],t['gf']-t['ga'],t['gf']
+    for t in tables.values():t['pos']=1+sum(key(v)>key(t) for v in tables.values())
+    if not all(t in tables for t in teams):return None
+    n=len(matches)
+    halves=[r for r in matches if None not in r[4:6]]
+    return dict(n=n,home=sum(r[2] for r in matches)/n,away=sum(r[3] for r in matches)/n,
+      draw=sum(r[2]==r[3] for r in matches)/n,over=sum(r[2]+r[3]>=3 for r in matches)/n,
+      htN=len(halves),htHome=sum(r[4] for r in halves)/max(1,len(halves)),htAway=sum(r[5] for r in halves)/max(1,len(halves)),
+      table=[tables[t] for t in teams],venue=[summarize_team(t,i==0) for i,t in enumerate(teams)])

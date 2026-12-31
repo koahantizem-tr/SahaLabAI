@@ -46,7 +46,8 @@ with sync_playwright() as p:
  page.goto(pathlib.Path('mobile/radar.html').resolve().as_uri())
  for i,name in enumerate(['live','pre']):
   if i:page.locator('nav button').nth(i).tap()
-  page.wait_for_timeout(650)
+  if i:page.wait_for_function("rows.length===3 && rows.every(r=>r.ready&&r.summary&&!r.summary.includes('İY —'))",timeout=18000)
+  else:page.wait_for_timeout(650)
   assert ('Sıradaki gol' if i==0 else 'Skor tahmini') in page.inner_text('body')
   if not i:
    assert page.evaluate("rows.map(severity)")==['none','none','none']
@@ -68,7 +69,7 @@ with sync_playwright() as p:
   page.evaluate('window.scrollTo(0,0)')
   page.locator('article .open').first.tap(timeout=2000)
   page.wait_for_timeout(350)
-  if i: assert 'İY —' not in page.inner_text('#detail')
+  if i: assert 'İY —' not in page.inner_text('#detail') and 'Gol haritası' in page.inner_text('#detail') and 'Lig ve saha dengesi' in page.inner_text('#detail')
   assert page.is_visible('#modal')
   assert '0-0 → 2-1' in page.inner_text('#detail') and '24/30 · %80' in page.inner_text('#detail')
   assert ('İsabetli şut' if i==0 else 'Galibiyet') in page.inner_text('#detail')

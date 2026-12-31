@@ -38,6 +38,13 @@ def safe(e):
             if all(isinstance(t,dict) and all(number(t.get(k)) for k in cols) for t in d['table']):
                 data['table']=[{k:t[k] for k in cols} for t in d['table']]
         if isinstance(d.get('elo'),list) and len(d['elo'])==2 and all(map(number,d['elo'])):data['elo']=d['elo']
+        profile=d.get('profile')
+        if isinstance(profile,dict) and number(profile.get('n')) and number(profile.get('draw')) and (number(profile.get('mean')) or all(number(profile.get(k)) for k in ('home','away'))):
+            data['profile']={k:profile[k] for k in ('n','draw','home','away','mean','over','htN','htHome','htAway') if number(profile.get(k))}
+            fields=('p','w','d','l','gf','ga')
+            venue=profile.get('venue')
+            if isinstance(venue,list) and len(venue)==2 and all(isinstance(t,dict) and all(number(t.get(k)) for k in fields) for t in venue):
+                data['profile']['venue']=[{k:t[k] for k in fields} for t in venue]
         def valid(v):return isinstance(v,list) and len(v)==2 and all(map(number,v))
         if isinstance(d.get('formRows'),list) and len(d['formRows'])==2 and all(isinstance(t,list) for t in d['formRows']):
             data['formRows']=[[dict(ft=g['ft'],ht=g['ht'] if valid(g.get('ht')) else None,date=label(g.get('date'),10),op=label(g.get('op'),60),own=g.get('own') is True,src=label(g.get('src'),24)) for g in t[:15] if isinstance(g,dict) and valid(g.get('ft'))] for t in d['formRows']]
@@ -135,7 +142,7 @@ async def claim(db,device,body,readable):
         ON CONFLICT(job) DO UPDATE SET holder=excluded.holder,until_at=excluded.until_at
         WHERE l.until_at<=now() RETURNING job""",(job,device))
     if not await cur.fetchone():return {'status':'wait'}
-    if phase=='pre' and source=='engine' and state=='18':
+    if phase=='pre' and source=='engine' and state in ('18','19'):
         from market import history18
         return {'status':'compute',**await history18(db,key)}
     return {'status':'compute'}

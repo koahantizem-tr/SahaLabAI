@@ -24,3 +24,11 @@ class MarketTests(unittest.TestCase):
         from market import team18
         self.assertEqual(team18("Leeds United"),team18("Leeds"))
         self.assertNotEqual(team18("Leeds U19"),team18("Leeds"))
+    def test_profile(self):
+        from market import league19
+        p=league19([('A','B',2,1,1,0),('B','A',1,1,None,None),('A','C',0,1,0,1)],['A','B'])
+        self.assertEqual(p['table'][0]['pts'],4)
+        self.assertEqual(p['venue'][0]['p'],2)
+        self.assertEqual(p['venue'][1]['ga'],2)
+        self.assertEqual(p['htN'],2)
+        self.assertAlmostEqual(p['draw'],1/3)

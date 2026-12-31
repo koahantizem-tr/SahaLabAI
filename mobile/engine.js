@@ -160,9 +160,17 @@ function tablePair(payload,r){
   const pair=r.slugs.map(slug=>t.rows.find(v=>v.team_slug===slug));
   const keys=['pos','p','w','d','l','gf','ga','pts'];
   if(pair.every(x=>x&&keys.every(k=>Number.isInteger(x[k]))&&x.pos>0&&x.p>0&&x.p===x.w+x.d+x.l&&x.gf>=0&&x.ga>=0)){
+   const valid=t.rows.filter(x=>keys.every(k=>Number.isInteger(x[k]))&&x.p>0&&x.w+x.d+x.l===x.p);
+   const played=valid.reduce((a,x)=>a+x.p,0);
+   if(!r.profile&&valid.length===t.rows.length&&valid.length>=4&&played>=20){
+    const goals=valid.reduce((a,x)=>a+x.gf,0);
+    const conceded=valid.reduce((a,x)=>a+x.ga,0);
+    if(goals===conceded)r.tableProfile={n:played/2,mean:2*goals/played,draw:valid.reduce((a,x)=>a+x.d,0)/played};
+   }
    pairs.push(pair.map(x=>Object.fromEntries(keys.map(k=>[k,x[k]]))));
   }
  }
+ if(pairs.length!==1)r.tableProfile=null;
  return pairs.length===1?pairs[0]:null;
 }
 function strength(context){
@@ -284,11 +292,7 @@ function form18(form,ctx={}){
    });
   });
   if(stats.includes(null))return null;
-  return [0,1].map(k=>{
-   const avg=(stats[k][0]+stats[1-k][1])/2;
-   const base=(phase==='ht'?.45:1)*(k?1.17:1.43);
-   return (.8*avg+.2*base)*Math.exp((k?-1:1)*shift);
-  });
+  return leagueRates19(stats,phase,ctx,shift);
  }
  const full=rates('ft'),half=rates('ht');
  let ft=full,ht=half;
@@ -317,7 +321,7 @@ function form18(form,ctx={}){
   for(const c of cells)c.w/=total;
   return cells.sort((a,b)=>b.w-a.w);
  };
- const cells=grid(ft,-.045),sum=fn=>cells.reduce((s,c)=>s+(fn(c)?c.w:0),0);
+ const cells=grid(ft,-.045-draw19(ctx.profile||ctx.tableProfile,ctx.table)),sum=fn=>cells.reduce((s,c)=>s+(fn(c)?c.w:0),0);
  const p=[0,1,2].map(k=>sum(c=>c.side===k));
  if(probs)probs=p.map((v,i)=>.45*v+.55*probs[i]);else probs=p;
  over=sum(c=>c.i+c.j>=3);both=sum(c=>c.i*c.j>0);
@@ -329,12 +333,54 @@ function form18(form,ctx={}){
  }
  const selected=representative18(cells,probs,over);
  const first=ht&&grid(ht,-.03).find(c=>c.i<=selected.i&&c.j<=selected.j);
- ctx.model14='form18';
+ ctx.model14='form19';
  const pct=x=>'%'+Math.round(x*100);
  return 'İY '+(first?first.i+'-'+first.j:'—')+'  ·  MS '+selected.i+'-'+selected.j+'\n1/X/2  '+probs.map(pct).join(' / ')+'\n3+ gol '+pct(over)+'  ·  İki takım gol '+pct(both);
 }
 function representative18(cells,p,over){
  const best=p.indexOf(Math.max(...p)),direction=Math.round(p[best]*100)>=55;
  const total=Math.round(over*100);
- return cells.find(c=>(!direction||c.side===best)&&(total>=60?c.i+c.j>=3:total<=40?c.i+c.j<3:true))||cells[0];
+ const eligible=cells.filter(c=>(!direction||c.side===best)&&(total>=60?c.i+c.j>=3:total<=40?c.i+c.j<3:true));
+ if(!eligible.length||cells.length<10)return eligible[0]||cells[0];
+ const mass=new Map(cells.map(c=>[c.i*100+c.j,c.w]));
+ const margin=[Array(15).fill(0),Array(15).fill(0)];
+ for(const c of cells){margin[0][c.i]+=c.w;margin[1][c.j]+=c.w}
+ const cost=margin.map(m=>m.map((_,i)=>m.reduce((s,w,j)=>s+w*Math.abs(i-j),0)));
+ const utility=c=>{
+  const key=c.i*100+c.j;
+  const near=[-1,1,-100,100].reduce((s,d)=>s+(mass.get(key+d)||0),c.w);
+  return c.w+.10*p[c.side]+.32*near-.045*(cost[0][c.i]+cost[1][c.j]);
+ };
+ return eligible.slice(0,20).reduce((a,b)=>utility(a)>=utility(b)?a:b);
+
+}
+function season19(rows){
+ const p=rows.length,w=rows.filter(g=>g.ft[0]>g.ft[1]).length,d=rows.filter(g=>g.ft[0]===g.ft[1]).length;
+ return {p,w,d,l:p-w-d,gf:rows.reduce((s,g)=>s+g.ft[0],0),ga:rows.reduce((s,g)=>s+g.ft[1],0)};
+}
+function leagueRates19(stats,phase,ctx,shift){
+ const info=ctx.profile||ctx.tableProfile||{},teams=ctx.table||info.table,venue=info.venue;
+ const first=phase==='ht',n=first?info.htN:info.n;
+ return [0,1].map(k=>{
+  const fallback=(first?.45:1)*(k?1.17:1.43);
+  const ref=first?(k?info.htAway:info.htHome):info.mean!=null?info.mean*fallback/2.60:(k?info.away:info.home);
+  const base=Number.isFinite(ref)&&n>0?(ref*n+fallback*28)/(n+28):fallback;
+  const level=info.mean!=null?info.mean/2:info.n>0?(info.home+info.away)/2:1.30;
+  function ratio(t,field,avg){
+   return t?.p>0?(t[field]+9*avg)/((t.p+9)*Math.max(.25,avg)):1;
+  }
+  const attack=ratio(teams?.[k],'gf',level),defense=ratio(teams?.[1-k],'ga',level);
+  const venueBase=k?(info.away||1.17):(info.home||1.43);
+  const host=ratio(venue?.[k],'gf',venueBase),guest=ratio(venue?.[1-k],'ga',venueBase);
+  const season=base*Math.pow(attack*defense,.68)*Math.pow(host*guest,.32);
+  const recent=(stats[k][0]+stats[1-k][1])/2;
+  const weight=teams?.every(t=>t.p>=5)?(first?.42:.62):.22;
+  return Math.max(.03,Math.min(6,((1-weight)*recent+weight*season)*Math.exp((k?-1:1)*shift*(teams?.length ? .60 : 1))));
+ });
+}
+function draw19(profile,table){
+ const values=[];
+ if(profile?.n>0)values.push((profile.draw*profile.n+12)/(profile.n+48));
+ for(const team of [...(table||[]),...(profile?.venue||[])])if(team.p>0)values.push((team.d+3)/(team.p+12));
+ return values.length?Math.max(-.09,Math.min(.09,values.reduce((s,v)=>s+v,0)/values.length-.25)):0;
 }
