@@ -539,9 +539,24 @@ async def journal(request: Request):
         previous=hashlib.sha256(('Bearer '+legacy).encode()).hexdigest()
         device=hashlib.sha256(('owner:'+str(identity[0])).encode()).hexdigest()
         partitions=[device,previous]
+        # The original single-owner archive predates the installation gate.
+        # Limit legacy reads to the fixed migration boundary, even if keys rotate.
+        if 'finishedDay' in body:
+            try:
+                start=datetime.strptime(body['finishedDay'],'%Y-%m-%d').replace(tzinfo=TR)
+                offset=int(body.get('offset',0))
+                if not 0<=offset<=100000: raise ValueError()
+            except (ValueError,TypeError,OverflowError):raise HTTPException(400)
+            bounds=[str(int(t.timestamp()*1000))+'|' for t in (start,start+timedelta(days=1))]
+            cur=await db.execute("""SELECT snapshot FROM public.radar_events
+                WHERE (device=ANY(%s) OR received < TIMESTAMPTZ '2026-12-30 16:15:53+00')
+                AND match_key >= %s AND match_key < %s AND phase IN ('final','pre')
+                ORDER BY received,device,event_id LIMIT 101 OFFSET %s""",(partitions,*bounds,offset))
+            page=await cur.fetchall()
+            return {'events':[row[0] for row in page[:100]],'more':len(page)>100}
         if body.get('preOnly') and keys:
             cur=await db.execute("""SELECT DISTINCT ON (match_key,source) snapshot
-                FROM public.radar_events WHERE device=ANY(%s) AND phase='pre'
+                FROM public.radar_events WHERE (device=ANY(%s) OR received < TIMESTAMPTZ '2026-12-30 16:15:53+00') AND phase='pre' 
                 AND match_key=ANY(%s) AND COALESCE(snapshot->'data'->>'late','false')!='true'
                 ORDER BY match_key,source,received DESC""",(partitions,keys))
             return {'events':[row[0] for row in await cur.fetchall()]}
@@ -555,7 +570,7 @@ async def journal(request: Request):
             SELECT %s, obj->>'id',obj->>'key',obj->>'phase',obj->>'source',obj
             FROM jsonb_array_elements(%s::jsonb) AS obj ON CONFLICT DO NOTHING""",(device,json.dumps(clean)))
         if keys:
-            cur=await db.execute("""SELECT snapshot FROM public.radar_events WHERE device=ANY(%s) AND match_key=ANY(%s)
+            cur=await db.execute("""SELECT snapshot FROM public.radar_events WHERE (device=ANY(%s) OR received < TIMESTAMPTZ '2026-12-30 16:15:53+00') AND match_key=ANY(%s)
                  ORDER BY received DESC LIMIT 1200""",(partitions,keys))
             return {'events':[row[0] for row in await cur.fetchall()]}
     return {'saved':len(clean)}

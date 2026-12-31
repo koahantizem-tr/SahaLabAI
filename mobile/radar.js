@@ -506,9 +506,23 @@ function rates(grades){
   return lines.length?'<span class="rate"><b>'+(src==='engine'?'Motor':'NVIDIA')+'</b> '+lines.join('')+'</span>':'';
  }).join('');
 }
+let archiveStatus='';
+async function loadFinishedDay(day,v){
+ archiveStatus='Neon karşılaştırmaları yükleniyor…';
+ try{
+  for(let offset=0;offset<=100000;offset+=100){
+   const page=await sendJournal({finishedDay:day,offset});
+   if(v!==rev)return;
+   if(!Array.isArray(page.events))throw Error();
+   mergeRecords(page.events);
+   if(!page.more)break;
+  }
+  persist();archiveStatus='Neon · Kayıtlar alındı';
+ }catch{if(v===rev)archiveStatus='Neon arşivine ulaşılamadı · Tekrar dene'}
+}
 function resultsHeader(list){
  const box=$('rates');box.hidden=tab!==2;
- if(tab===2)box.innerHTML='<b>Başarı · '+list.filter(x=>x.grades?.length).length+' maç</b>'+(rates(list.flatMap(x=>x.grades||[]))||'<p>Bu seçimde ölçülebilir tahmin yok.</p>');
+ if(tab===2)box.innerHTML='<p>'+esc(ownerAccess()?archiveStatus:'Yalnızca cihaz kayıtları · Neon için Ayarlar → Yönetici girişi')+'</p><b>Başarı · '+list.filter(x=>x.grades?.length).length+' maç</b>'+(rates(list.flatMap(x=>x.grades||[]))||'<p>Bu seçimde ölçülebilir tahmin yok.</p>');
 }
 function finalCard(r){
  const pre=historyOf(r).find(x=>x.phase==='pre'&&x.source==='engine');
@@ -535,13 +549,16 @@ async function reconcile(list,version){
    const seen=new Set(events.map(e=>e.id));
    for(const e of res.events||[])if(!seen.has(e.id))events.push(e);
    events.sort((a,b)=>a.at-b.at);persist();linkState='Neon ✓';
-  }catch(e){linkState='Neon bağlantısı bekleniyor';break}
+  }catch(e){linkState='Neon bağlantısı bekleniyor';if(version===rev)archiveStatus='Neon · Bazı kayıtlar alınamadı';break}
  }
  if(version!==rev)return;
+ for(const r of list)settle(r);
+ if(tab===2){draw();if(opened?.final)showDetail(opened)}
+ flush();
  for(const r of list){
   if(version!==rev)return;
   const prior=historyOf(r);
-  if(prior.some(x=>x.next||x.data?.projected||x.data?.preHT)&&r.url.startsWith('https://sportscore.com/')){
+  if(prior.some(x=>(x.next&&!r.goals)||((x.data?.half==='HT'&&x.data?.projected||x.data?.preHT)&&!r.ht))&&r.url.startsWith('https://sportscore.com/')){
    try{
     const m=JSON.parse(await fetchRaw(ss+'match/?sport=football&id='+matchID(r),3600000)).match;
     if(m.status==='finished'&&m.id===matchID(r)&&m.home_score+'-'+m.away_score===nums(r.final)?.join('-')){
@@ -551,8 +568,9 @@ async function reconcile(list,version){
     }
    }catch(e){}
   }
-  settle(r);
-  if(r.summary)recordMatch(r);if(opened===r)showDetail(r);
+  if(version!==rev)return;
+  settle(r);if(tab===2&&r.grades?.length)scheduleDraw();
+  if(opened===r)showDetail(r);
  }
  if(version===rev){if(tab===2)draw();syncLabel();flush()}
 }
@@ -1097,8 +1115,11 @@ async function refresh(){
   $('next').disabled=tab===2&&date>=today;
   if(tab)$('day').value=date;
   $('filter').hidden=tab===2;
+  const archiveTask=tab===2&&ownerAccess()?loadFinishedDay(date,v):null;
   const urls=plan(tab,now,date);
   const raw=await Promise.all(urls.map((url,i)=>fetchRaw(url,i<2?60000:900000)));
+  if(v!==rev)return;
+  if(archiveTask)await archiveTask;
   if(v!==rev)return;
   const data=board(tab,now,raw,date,true);
   if(!tab&&!data.feeds[0].error){
@@ -1188,6 +1209,7 @@ function lock(message){
 async function openAccess(code,resume){
  if(checking)return;
  checking=true;
+ const wasOwner=ownerAccess();
  const first=!allowed;
  allowed=true;
  $('gate').hidden=true;
@@ -1205,7 +1227,7 @@ async function openAccess(code,resume){
   clearTimeout(timeout);checking=false;
   verifyTimer=setTimeout(()=>verify('',false),120000);
  }
- if(first||resume||code){
+ if(first||resume||code||wasOwner!==ownerAccess()){
   needsRestore=ownerAccess();refresh();flush();
   if(first)setTimeout(sweepFinals,15000);
  }
