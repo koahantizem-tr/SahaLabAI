@@ -40,7 +40,7 @@ def safe(e):
         if isinstance(d.get('elo'),list) and len(d['elo'])==2 and all(map(number,d['elo'])):data['elo']=d['elo']
         def valid(v):return isinstance(v,list) and len(v)==2 and all(map(number,v))
         if isinstance(d.get('formRows'),list) and len(d['formRows'])==2 and all(isinstance(t,list) for t in d['formRows']):
-            data['formRows']=[[dict(ft=g['ft'],ht=g['ht'] if valid(g.get('ht')) else None,date=label(g.get('date'),10),op=label(g.get('op'),60),own=g.get('own') is True) for g in t[:10] if isinstance(g,dict) and valid(g.get('ft'))] for t in d['formRows']]
+            data['formRows']=[[dict(ft=g['ft'],ht=g['ht'] if valid(g.get('ht')) else None,date=label(g.get('date'),10),op=label(g.get('op'),60),own=g.get('own') is True,src=label(g.get('src'),24)) for g in t[:15] if isinstance(g,dict) and valid(g.get('ft'))] for t in d['formRows']]
         market=d.get('market') or {}
         if isinstance(market,dict) and isinstance(market.get('early'),list) and len(market['early'])==3 and all(map(number,market['early'])):
             data['prices']={'early':market['early'],'over25':market.get('over25') if number(market.get('over25')) else None}
@@ -124,8 +124,8 @@ async def claim(db,device,body,readable):
     cur=await db.execute("SELECT snapshot FROM public.radar_events WHERE "+VISIBLE+"""
       AND match_key=%s AND phase=%s AND source=%s
       AND coalesce(snapshot->'data'->>'late','false')!='true'
-      AND (%s='pre' OR (snapshot->'data'->>'state'=%s AND received>now()-interval '90 seconds'))
-      ORDER BY received,event_id LIMIT 8""",(SPACE,key,phase,source,phase,state))
+      AND ((%s='pre' AND (%s='' OR snapshot->'data'->>'state'=%s)) OR (%s='live' AND snapshot->'data'->>'state'=%s AND received>now()-interval '90 seconds'))
+      ORDER BY received,event_id LIMIT 8""",(SPACE,key,phase,source,phase,state,state,phase,state))
     for row in await cur.fetchall():
         e=safe(readable(row[0]))
         if e and not e['data'].get('late') and (phase=='live' or source=='nvidia' or e['data'].get('model')):
@@ -134,7 +134,11 @@ async def claim(db,device,body,readable):
         VALUES(%s,%s,now()+interval '80 seconds')
         ON CONFLICT(job) DO UPDATE SET holder=excluded.holder,until_at=excluded.until_at
         WHERE l.until_at<=now() RETURNING job""",(job,device))
-    return {'status':'compute' if await cur.fetchone() else 'wait'}
+    if not await cur.fetchone():return {'status':'wait'}
+    if phase=='pre' and source=='engine' and state=='18':
+        from market import history18
+        return {'status':'compute',**await history18(db,key)}
+    return {'status':'compute'}
 
 async def settle_saved(db,keys,readable):
     from scoring import evaluate,save

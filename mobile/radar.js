@@ -469,7 +469,7 @@ function recordMatch(r){
   const pick=probs.filter(n=>n===high).length===1?['1','X','2'][probs.indexOf(high)]:null;
   const exact=r.summary.match(/MS (\d+-\d+)/)?.[1];
   r.engine=r.summary.split('\n')[0]+' · '+(pick?'1/X/2 '+pick:'Dengeli');
-  append(r,'engine',{pick,exact,text:r.engine,data:{...snapshot(r),formRows:r.form?.map(a=>a.slice(0,10).map(g=>({own:g.own,ft:g.ft,ht:g.ht,date:g.date,op:String(g.op||'').slice(0,35)}))),preHT:r.summary.match(/İY (\d+-\d+)/)?.[1]}});
+  append(r,'engine',{pick,exact,text:r.engine,data:{...snapshot(r),formRows:r.form?.map(a=>a.slice(0,15).map(g=>({src:g.src,own:g.own,ft:g.ft,ht:g.ht,date:g.date,op:String(g.op||'').slice(0,35)}))),preHT:r.summary.match(/İY (\d+-\d+)/)?.[1]}});
  }
 }
 function assess(e,end,goals=[],ht=null){
@@ -794,50 +794,62 @@ function past(payload,slug,now){
   const pair=(a,b)=>[a,b].every(n=>/^\d+$/.test(String(n)))?(own?[+a,+b]:[+b,+a]):null;
   const ft=pair(m.home_score,m.away_score);
   if(!ft)continue;
-  seen.add(t);out.push({ft,own,id:String(m.url||'').split('/').filter(Boolean).pop(),ht:pair(m.home_ht_score,m.away_ht_score),op:own?m.away:m.home,date:tr(t).slice(0,10)});
-  if(out.length===10)break;
+  const ht=pair(m.home_ht_score,m.away_ht_score);
+  seen.add(t);out.push({ft,own,src:'SportScore',id:String(m.id||String(m.url||'').split('/').filter(Boolean).pop()||''),ht:ht&&ht.every((x,j)=>x<=ft[j])?ht:null,op:own?m.away:m.home,date:tr(t).slice(0,10)});
+  if(out.length===30)break;
  }
  return out;
 }
 function recentForecast(form,context){
- if(form.some(a=>a.length<5))return '';
- // Orient both samples towards today's teams. Other opponents never become model targets.
- const games=[];
- form.forEach((list,i)=>list.slice().reverse().forEach(g=>{
-  const score={};for(const k of ['ft','ht'])if(g[k])score[k]=i?g[k].slice().reverse():g[k];
-  games.push({team1:i?'other':'A',team2:i?'B':'other',date:g.date,score});
- }));
- return predict('A','B',games,context);
+ return form18(form,context);
 }
-async function halves(r){
- if(r.fromArchive||!r.form||r.halfBusy||r.halfDone||!r.summary||!r.summary.includes('İY —'))return;
- r.halfBusy=true;
- showDetail(r);
- try{
-  for(let i=0;i<7&&opened===r;i++){
-   const jobs=r.form.map(async list=>{
-    if(list.filter(x=>x.ht).length>=5)return;
-    const g=list[i];
-    if(!g||g.ht||!g.id||!/^[a-z0-9]{5,40}$/i.test(g.id))return;
-    try{
-     const m=JSON.parse(await fetchRaw(ss+'match/?sport=football&id='+g.id,86400000)).match;
-     if(m.status!=='finished'||m.id!==g.id)return;
-     const scores=g.own?[m.home_ht_score,m.away_ht_score]:[m.away_ht_score,m.home_ht_score];
-     if(scores.every((v,j)=>/^\d+$/.test(String(v))&&+v<=g.ft[j]))g.ht=scores.map(Number);
-    }catch(e){}
-   });
-   await Promise.all(jobs);
-   if(r.form.every(list=>list.filter(x=>x.ht).length>=5))break;
+function assemble18(rows,extra,home){
+ const all=new Map();
+ for(const g of [...rows,...extra]){
+  if(!g.date||!Array.isArray(g.ft))continue;
+  const old=all.get(g.date);
+  if(!old)all.set(g.date,g);
+  else if(!old.ht&&g.ht&&old.own===g.own&&old.ft.join()==g.ft.join()&&marketName(old.op)===marketName(g.op)){
+   old.ht=g.ht;old.src=g.src;
   }
-  const f=recentForecast(r.form,r);
-  if(f&&!f.includes('İY —'))r.summary=r.summary.replace('İY —',f.split('  ·')[0]);
-  r.halfDone=opened===r;
-  if(f&&r.halfDone)recordMatch(r);
- }finally{
-  r.halfBusy=false;
-  if(rows[r.idx]===r&&$('c'+r.idx))$('c'+r.idx).innerHTML=cardBody(r);
-  if(opened===r)showDetail(r);
  }
+ const selected=sample18([...all.values()].sort((a,b)=>b.date.localeCompare(a.date)),home);
+ return [...new Set([...selected.all,...selected.venue])];
+}
+async function fill18(r,version){
+ const start=Date.now(),jobs=r.form.flat().filter(g=>!g.ht&&/^[a-z0-9]{5,40}$/i.test(g.id||''));
+ let failed=0;
+ async function worker(){
+  while(jobs.length&&version===rev&&!document.hidden&&Date.now()-start<42000&&cooldown<=Date.now()&&failed<4){
+   const g=jobs.shift();
+   try{
+    const m=JSON.parse(await fetchRaw(ss+'match/?sport=football&id='+g.id,86400000)).match;
+    if(!m||m.status!=='finished'||String(m.id)!==g.id){failed++;continue}
+    const arr=(a,b)=>g.own?[a,b]:[b,a];
+    const ft=arr(m.home_score,m.away_score),ht=arr(m.home_ht_score,m.away_ht_score);
+    if(ft.some((v,j)=>v!=null&&+v!==g.ft[j]))continue;
+    if(ht.every((v,j)=>/^\d+$/.test(String(v))&&+v<=g.ft[j])){g.ht=ht.map(Number);g.src='SportScore'}
+   }catch{failed++}
+   if(jobs.length)await new Promise(resolve=>setTimeout(resolve,320));
+  }
+ }
+ await Promise.all([worker(),worker()]);
+}
+function goalMap18(r){
+ if(!r.form)return '';
+ const tile=(title,list)=>{
+  const stat=phase=>{
+   const found=list.filter(g=>g[phase]);
+   const sum=k=>found.reduce((a,g)=>a+g[phase][k],0);
+   const pair=[sum(0),sum(1)];
+   return '<div class="between event"><small>'+(phase==='ht'?'İY':'MS')+' · '+found.length+'/'+list.length+'</small><b>'+(found.length?pair.join(' / '):'—')+'</b></div>'+(found.length&&pair[0]+pair[1]?bar(pair):'');
+  };
+  return '<div class="event"><b>'+title+'</b>'+stat('ht')+stat('ft')+'</div>';
+ };
+ return '<h3>Gol haritası</h3><small>Atılan / yenilen · Skoru bilinen maçlar</small>'+r.form.map((rows,i)=>{
+  const {all,venue}=sample18(rows,i===0);
+  return '<section class="viz"><b class="hue'+i+'">'+esc(i?r.away:r.home)+'</b>'+tile('Son 10 maç',all)+tile(i?'Son 5 deplasman':'Son 5 iç saha',venue)+'<small>'+esc([...new Set(rows.map(g=>g.src).filter(Boolean))].join(' · '))+'</small></section>';
+ }).join('');
 }
 function matchID(r){return r.url.replace(/\/+$/,'').split('/').pop()}
 function liveState(r){
@@ -849,7 +861,7 @@ function liveState(r){
  return (a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
 }
 async function reserve(r,source){
- const key=matchKey(r),phase=r.live?'live':'pre',state=r.live?r.state:'';
+ const key=matchKey(r),phase=r.live?'live':'pre',state=r.live?r.state:'18';
  if(r.live&&!state)return {status:'wait'};
  try{
   const res=await sendJournal({claim:{key,phase,source,state}});
@@ -875,8 +887,11 @@ async function enrich(r,version){
  let waiting=false;
  try{
   if(!r.live){
+   r.state='18';
    const job=await reserve(r,'engine');
    if(version!==rev)return;
+   r.backup=job.form;
+   if(job.prices)r.market={...r.market,...job.prices,over25:job.prices.over25??r.market?.over25};
    if(job.status==='ready'&&recallPre(r))return;
    if(job.status!=='compute'){waiting=true;return}
   }
@@ -918,7 +933,7 @@ async function enrich(r,version){
    Object.assign(r,{pressure:r.trend.pressure,side:r.trend.side,next:r.trend.next});
 
    rankMatch(r);
-   }else if(r.slugs&&r.slugs.every(Boolean)){
+   }else{
    if(r.competitionSlug&&/^[a-z0-9-]+$/i.test(r.competitionSlug)){
     try{
      const payload=JSON.parse(await fetchRaw(ss+'standings/?sport=football&slug='+encodeURIComponent(r.competitionSlug),600000));
@@ -928,23 +943,17 @@ async function enrich(r,version){
     r.checkedTable=true;
    }
    if(r.competitionSlug&&r.recalculate)r.summary=r.recalculate()||r.summary;
-   const form=await Promise.all(r.slugs.map(async slug=>{
+   const form=await Promise.all((r.slugs?.every(Boolean)?r.slugs:[null,null]).map(async slug=>{
+    if(!slug)return [];
     const raw=await fetchRaw(ss+'team/?sport=football&slug='+encodeURIComponent(slug)+'&limit=30',21600000);
     if(!raw)return [];
-    return past(JSON.parse(raw),slug,Math.min(Date.now(),r.time));
+    try{return past(JSON.parse(raw),slug,Math.min(Date.now(),r.time))}catch{return []}
    }));
-   r.form=form;
-   for(const list of form)for(const g of list){
-    const saved=memo.get(ss+'match/?sport=football&id='+g.id);
-    if(!g.ht&&saved&&saved.until>Date.now()){
-     try{
-      const pastMatch=JSON.parse(saved.data).match;
-      const pair=g.own?[pastMatch.home_ht_score,pastMatch.away_ht_score]:[pastMatch.away_ht_score,pastMatch.home_ht_score];
-      if(pastMatch.status==='finished'&&pastMatch.id===g.id&&pair.every((x,j)=>/^\d+$/.test(String(x))&&+x<=g.ft[j]))g.ht=pair.map(Number);
-     }catch(e){}
-    }
-   }
-   if(!r.summary){r.summary=recentForecast(form,r);r.formModel=!!r.summary}
+   r.form=form.map((a,i)=>assemble18(a,[...(r.backup?.[i]||[]),...(r.openForm?.[i]||[])],i===0));
+   await fill18(r,version);
+   const updated=recentForecast(r.form,r);
+   if(updated){r.summary=updated;r.formModel=true}
+
   }
  }catch(e){r.error=e.message==='Skor güncelleniyor'?e.message:'Ayrıntılı veri alınamadı'}
  finally{
@@ -954,7 +963,7 @@ async function enrich(r,version){
   if(version===rev){
    const card=$('c'+r.idx);
    if(card){card.className=r.live?"live "+severity(r):"";card.innerHTML=cardBody(r)}
-   if(opened===r){showDetail(r);halves(r)}
+   if(opened===r){showDetail(r)}
    consider(r);repaint(r);if(only||r.live)scheduleDraw();
   }
  }
@@ -1040,7 +1049,7 @@ async function markets(list,v){
 }
 function marketInfo(r,full=false){
  const m=r.market;
- if(!m)return full&&ownerAccess()?'<p>Bu maç için eşleşen oran kaydı yok.</p>':'';
+ if(!m?.sample)return full&&m?.early?'<p>1/X/2 · '+esc(m.early.join(' / '))+'</p>':full&&ownerAccess()?'<p>Bu maç için eşleşen oran kaydı yok.</p>':'';
  const fmt=arr=>arr.map(x=>Number(x).toFixed(2)).join(' / ');
  const part=(x,n)=>x+'/'+n+' · %'+Math.round(x*100/n);
  const s=m.sample;
@@ -1118,15 +1127,15 @@ function showDetail(r){
   if(rec?.n)html+=gauge('Benzer koşullarda doğru yön',rec.hits,rec.n,rec.hits+'/'+rec.n);
  }else{
   html+='<h3>'+esc(tr(r.time).slice(0,10).split('-').reverse().join('.'))+' · '+r.label+' TSİ</h3>';
-  if(r.model14)html+='<p class="mint">'+(r.model14==='market15'?'1X2 + Alt/Üst · Dixon–Coles':r.model14==='lab14'?'Form + oran · Dixon–Coles':'İY · Dixon–Coles')+'</p>';
+  if(r.model14)html+='<p class="mint">'+(r.model14==='form18'?'Son 10 + saha formu · İY / MS':r.model14==='market15'?'1X2 + Alt/Üst · Dixon–Coles':r.model14==='lab14'?'Form + oran · Dixon–Coles':'İY · Dixon–Coles')+'</p>';
   if(r.summary)html+='<details class="vnotes"><summary>Model bilgisi</summary><p>'+(r.formModel?'İki takımın son maçlarına':'İç saha ve deplasman geçmişine')+' göre Poisson tahmini. 1 ev sahibi, X beraberlik, 2 deplasman. KG iki takımın da gol atmasıdır.</p></details>';
   else html+='<p>Skor tahmini için iki takımın da en az beş önceki sonucu gerekir. İlk yarı ayrıca hesaplanır.</p>';
   if(r.halfBusy)html+='<p>İlk yarı sonuçları inceleniyor…</p>';
-  if(r.halfDone&&r.summary.includes('İY —'))html+='<p>İY için yeterli doğrulanmış devre skoru yok.</p>';
+  if(r.ready&&r.summary?.includes('İY —'))html+='<p>İY için yeterli doğrulanmış devre skoru yok.</p>';
   if(!r.ready)html+='<p>Form verisi aranıyor…</p>';
-  html+=strengthInfo(r,true);
+  html+=goalMap18(r)+strengthInfo(r,true);
   if(r.form)r.form.forEach((list,i)=>{
-   html+='<h3>'+esc(i?r.away:r.home)+' · '+list.length+' maç</h3>';
+   html+='<h3>'+esc(i?r.away:r.home)+' · '+Math.min(10,list.length)+' maç</h3>';list=list.slice(0,10);
    if(!list.length){html+='<p>Geçmiş sonuç alınamadı.</p>';return}
    html+='<section class="viz"><div class="streak">'+list.map(g=>{const n=Math.sign(g.ft[0]-g.ft[1]);return '<span class="'+(n>0?'win':n<0?'loss':'')+'">'+(n>0?'G':n<0?'M':'B')+'</span>'}).join('')+'</div><div class="metrics">'+['Galibiyet','Beraberlik','Mağlubiyet'].map((x,j)=>'<span>'+x+'<b>'+list.filter(g=>Math.sign(g.ft[0]-g.ft[1])===1-j).length+'</b></span>').join('')+'</div>';
    html+='<details><summary>Son maçlar</summary>'+list.map(g=>'<div class="between event"><small>'+esc(g.date.slice(5).split('-').reverse().join('.'))+'</small><span class="cut">'+esc(g.op)+'</span><small>'+(g.ht?'İY '+g.ht.join('–'):'')+'</small><b>'+g.ft.join('–')+'</b></div>').join('')+'</details></section>';
@@ -1158,7 +1167,7 @@ $('cards').onclick=e=>{
  showDetail(r);document.querySelector('.sheet').scrollTop=0;
  if(tab===1&&!r.ready)return;
  if(r.queued){queue=queue.filter(x=>x!==r);r.queued=false}
- if(!r.final&&!r.ready&&!r.loading)enrich(r,rev);else if(r.ready)halves(r);
+ if(!r.final&&!r.ready&&!r.loading)enrich(r,rev);
 };
 $('close').onclick=closePanel;
 $('modal').onclick=e=>{if(e.target===$('modal'))closePanel()};
@@ -1170,11 +1179,11 @@ $('search').oninput=()=>{scan=12;draw()};
 let lastLive=null, failures=0;
 try{lastLive=JSON.parse(localStorage.getItem('live13'))}catch{}
 function recallPre(r){
- const prior=historyOf(r).filter(e=>e.phase==='pre'&&e.at<r.time&&!e.data?.late);
+ const prior=historyOf(r).filter(e=>e.phase==='pre'&&e.data?.state==='18'&&e.at<r.time&&!e.data?.late);
  const entry=prior.find(e=>e.source==='engine'&&e.data?.model);
  if(!entry)return false;
  const d=entry.data;
- Object.assign(r,{summary:d.model,model14:d.model14,table:d.table,elo:d.elo||r.elo,market:r.market||d.market,engine:entry.text,ready:true,checkedTable:true,fromArchive:true});
+ Object.assign(r,{state:'18',summary:d.model,model14:d.model14,table:d.table,elo:d.elo||r.elo,market:r.market||d.market||d.prices,engine:entry.text,ready:true,checkedTable:true,fromArchive:true});
  if(d.formRows)r.form=d.formRows;
  r.aiText=prior.find(e=>e.source==='nvidia'&&e.data?.model===d.model)?.text;
  return true;

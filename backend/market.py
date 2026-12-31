@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import archive
 
-DIVS = ('T1','E0','D1','SP1','I1','F1','N1','P1')
+DIVS = ('T1','E0','D1','SP1','I1','F1','N1','P1','E1','E2','E3','EC','SC0','SC1','SC2','SC3','D2','SP2','I2','F2','B1','G1')
 BASE='https://www.football-data.co.uk/'
 totals={}
 UK=ZoneInfo('Europe/London')
@@ -132,3 +132,41 @@ async def daily(day):
             for d,h,a,early,closing,hg in items:
                 if d==div:out.append(dict(home=h,away=a,division=d,over25=totals.get((d,day.isoformat(),h,a)),**compare(history,early,closing if hg is not None else None)))
         return out
+
+def team18(s):
+    import re,unicodedata
+    s=unicodedata.normalize('NFKD',s.lower().replace('ı','i')).encode('ascii','ignore').decode()
+    s=re.sub(r'\b(fc|afc|cf|sl|sk|ac|sc|fk|club)\b','',s)
+    s=re.sub('[^a-z0-9]','',s.replace('utd','united'))
+    return {'manchesterunited':'manunited','manchestercity':'mancity','leedsunited':'leeds','newcastleunited':'newcastle',
+            'tottenhamhotspur':'tottenham','nottinghamforest':'nottmforest','coventrycity':'coventry','ipswichtown':'ipswich',
+            'westhamunited':'westham','leicestercity':'leicester','sheffieldunited':'sheffieldunited','wolverhamptonwanderers':'wolves',
+            'parissaintgermain':'parissg','internazionale':'inter','bayernmunchen':'bayernmunich','borussiadortmund':'dortmund',
+            'atleticomadrid':'athmadrid','athleticbilbao':'athbilbao'}.get(s,s)
+
+async def history18(db,key):
+    kick,h,a=key.split('|')
+    day=datetime.fromtimestamp(int(kick)/1000,UK).date()
+    cutoff=min(day,datetime.now(UK).date())
+    cur=await db.execute("""SELECT DISTINCT division,home FROM public.football_prices
+            WHERE day<%s AND day>=%s AND hg IS NOT NULL""",(cutoff,cutoff-timedelta(days=365)))
+    teams=await cur.fetchall()
+    pair=[]
+    for team in [h,a]:
+        hits=[(div,name) for div,name in teams if team18(name)==team18(team)]
+        if len(hits)!=1:return {}
+        pair.append(hits[0])
+    if pair[0][0]!=pair[1][0] or pair[0]==pair[1]:return {}
+    div=pair[0][0]
+    form=[]
+    for _,name in pair:
+        cur=await db.execute("""SELECT day,home,away,hg,ag,hh,ah FROM public.football_prices
+          WHERE division=%s AND (home=%s OR away=%s) AND day<%s AND hg IS NOT NULL ORDER BY day DESC LIMIT 24""",(div,name,name,cutoff))
+        form.append([dict(date=t.isoformat(),op=y if x==name else x,own=x==name,src='Football-Data',
+                       ft=[u,v] if x==name else [v,u],ht=None if j is None or k is None else [j,k] if x==name else [k,j])
+                   for t,x,y,u,v,j,k in await cur.fetchall()])
+    out={'form':form}
+    cur=await db.execute("SELECT early FROM public.football_prices WHERE division=%s AND day=%s AND home=%s AND away=%s AND hg IS NULL",(div,day,pair[0][1],pair[1][1]))
+    row=await cur.fetchone()
+    if row:out['prices']=dict(early=list(map(float,row[0])),over25=totals.get((div,day.isoformat(),pair[0][1],pair[1][1])))
+    return out

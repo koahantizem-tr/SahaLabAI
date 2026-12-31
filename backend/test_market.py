@@ -20,3 +20,7 @@ class MarketTests(unittest.TestCase):
         raw='Div,Date,HomeTeam,AwayTeam,AvgH,AvgD,AvgA,Avg>2.5,Avg<2.5\nT1,10/10/2026,A,B,1.5,3,5,1.6,2.4'
         self.assertAlmostEqual(parse(raw,True)[0]['over25'],.6)
         self.assertNotIn('over25',parse(raw.replace('1.6','nan'),True)[0])
+    def test_team_names(self):
+        from market import team18
+        self.assertEqual(team18("Leeds United"),team18("Leeds"))
+        self.assertNotEqual(team18("Leeds U19"),team18("Leeds"))

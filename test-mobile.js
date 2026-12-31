@@ -120,3 +120,13 @@ assert.deepEqual(assess({source:'engine',data:{overLine:2.5}},'1-1'),{overLine:f
  assert.ok(next.ft.over>lab14(x,true,.32).ft.over);
  assert.ok(next.ft.both>0&&next.ft.both<1);
 }
+{
+ const recent=Array.from({length:14},(_,i)=>({date:String(20-i),own:i>=9,ft:[2,1],ht:[1,0]}));
+ const sliced=sample18(recent,true);
+ assert.equal(sliced.all.length,10);assert.equal(sliced.venue.length,5);
+ assert.equal(sliced.venue[4],recent[13]);
+ const cells=[{i:1,j:1,side:1},{i:1,j:0,side:0},{i:2,j:1,side:0}];
+ assert.equal(representative18(cells,[.58,.15,.27],.7),cells[2]);
+ assert.equal(representative18(cells,[.58,.15,.27],.38),cells[1]);
+ assert.match(form18([recent,recent]),/İY \d-\d/);
+}
